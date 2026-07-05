@@ -319,10 +319,8 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) {
 	case "esc":
 		m.Search.Close()
 	case "enter":
-		if document, ok := m.Search.Choose(); ok {
-			m.Search.Close()
-			m.openDocument(document, true)
-			m.Focus = FocusViewport
+		if match, ok := m.Search.Choose(); ok {
+			m.openSearchMatch(match)
 		}
 	case "up", "ctrl+p":
 		m.Search.Move(-1)
@@ -344,9 +342,21 @@ func (m *Model) handleSearchClick(x, y int) {
 		return
 	}
 	m.Search.Selected = index
-	if document, ok := m.Search.Choose(); ok {
-		m.Search.Close()
-		m.openDocument(document, true)
+	if match, ok := m.Search.Choose(); ok {
+		m.openSearchMatch(match)
+	}
+}
+
+func (m *Model) openSearchMatch(match FileSearchMatch) {
+	m.Search.Close()
+	switch match.Kind {
+	case TreeDirectory:
+		if m.Tree.ExpandAndSelectDirectory(match.RelPath, m.Layout.TerminalHeight) {
+			m.Focus = FocusSidebar
+			m.setStatus(match.DisplayPath())
+		}
+	case TreeFile:
+		m.openDocument(match.Document, true)
 		m.Focus = FocusViewport
 	}
 }
@@ -585,7 +595,7 @@ func (m Model) renderSearch() string {
 		return strings.Join(lines, "\n")
 	}
 	for i, document := range m.Search.Matches {
-		line := truncateLine(document.RelPath, m.Layout.ViewportWidth)
+		line := truncateLine(document.DisplayPath(), m.Layout.ViewportWidth)
 		if i == m.Search.Selected {
 			line = selectedSearchRowStyle.Render(line)
 		}

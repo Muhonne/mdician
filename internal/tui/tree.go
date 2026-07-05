@@ -233,6 +233,30 @@ func (t *Tree) SelectedDocument() (scanner.Document, bool) {
 	return row.Document, true
 }
 
+// ExpandAndSelectDirectory expands relPath and selects it when present.
+func (t *Tree) ExpandAndSelectDirectory(relPath string, height int) bool {
+	if relPath == "" {
+		return false
+	}
+	if !t.directoryExists(relPath) {
+		return false
+	}
+	parts := strings.Split(relPath, "/")
+	for i := range parts {
+		ancestor := strings.Join(parts[:i+1], "/")
+		t.expanded[ancestor] = true
+	}
+	rows := t.VisibleRows()
+	for _, row := range rows {
+		if row.Kind == TreeDirectory && row.RelPath == relPath {
+			t.selected = row.Index
+			t.EnsureSelectedVisible(height)
+			return true
+		}
+	}
+	return false
+}
+
 // HandleKey applies a normalized key to the tree and reports any activation.
 func (t *Tree) HandleKey(key TreeKey) TreeEvent {
 	switch key {
@@ -378,6 +402,22 @@ func (t *Tree) ensureSelection() {
 
 func (t *Tree) clampScroll(height int) {
 	t.scrollY = clamp(t.scrollY, 0, t.MaxScrollY(height))
+}
+
+func (t *Tree) directoryExists(relPath string) bool {
+	var exists func(nodes []*treeNode) bool
+	exists = func(nodes []*treeNode) bool {
+		for _, node := range nodes {
+			if node.kind == TreeDirectory && node.relPath == relPath {
+				return true
+			}
+			if exists(node.children) {
+				return true
+			}
+		}
+		return false
+	}
+	return exists(t.roots)
 }
 
 func documentParts(document scanner.Document) []string {

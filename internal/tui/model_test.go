@@ -433,7 +433,7 @@ func TestModelQuickOpenSearchOpensFiltersAndLoadsFile(t *testing.T) {
 	if model.Search.Query != "arch" {
 		t.Fatalf("Search.Query = %q, want arch", model.Search.Query)
 	}
-	if got := relPathsFromDocuments(model.Search.Matches); len(got) == 0 || got[0] != "docs/architecture.md" {
+	if got := relPathsFromMatches(model.Search.Matches); len(got) == 0 || got[0] != "docs/architecture.md" {
 		t.Fatalf("Search.Matches = %#v, want architecture first", got)
 	}
 
@@ -492,6 +492,44 @@ func TestModelQuickOpenSearchMouseSelection(t *testing.T) {
 		t.Fatal("Search.Open = true after mouse selection, want closed")
 	}
 	assertCurrentDocument(t, model, "alpha.md")
+}
+
+func TestModelQuickOpenSearchExpandsFolderMatch(t *testing.T) {
+	files := map[string]string{
+		"README.md": "# Root\n",
+	}
+	for i := 0; i < autoExpandChildLimit+1; i++ {
+		files[fmt.Sprintf("tasks/%02d.md", i)] = "# Task\n"
+	}
+	model := testModel(t, files, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 6})
+	if got := visibleRelPaths(model.Tree.VisibleRows()); strings.Join(got, ",") != "tasks,README.md" {
+		t.Fatalf("initial visible rows = %#v, want collapsed tasks and README", got)
+	}
+
+	model = updateModel(t, model, printable("O"))
+	for _, text := range []string{"t", "a", "s", "k", "s"} {
+		model = updateModel(t, model, printable(text))
+	}
+	if got := relPathsFromMatches(model.Search.Matches); len(got) == 0 || got[0] != "tasks" {
+		t.Fatalf("Search.Matches = %#v, want tasks folder first", got)
+	}
+
+	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
+
+	if model.Search.Open {
+		t.Fatal("Search.Open = true after folder Enter, want closed")
+	}
+	if model.Focus != FocusSidebar {
+		t.Fatalf("after folder Enter Focus = %v, want sidebar", model.Focus)
+	}
+	row, ok := model.Tree.SelectedRow()
+	if !ok || row.RelPath != "tasks" || !row.Expanded {
+		t.Fatalf("SelectedRow() = %#v, %v, want expanded tasks folder", row, ok)
+	}
+	if got := visibleRelPaths(model.Tree.VisibleRows()); !strings.Contains(strings.Join(got, ","), "tasks/00.md") {
+		t.Fatalf("visible rows after folder Enter = %#v, want expanded task child", got)
+	}
 }
 
 func TestModelResizesWithKeyboardMouseAndTerminal(t *testing.T) {

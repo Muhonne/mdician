@@ -66,6 +66,30 @@ func TestNewTreeAutoCollapsesDirectoriesWithManyChildren(t *testing.T) {
 	}
 }
 
+func TestTreeExpandAndSelectDirectory(t *testing.T) {
+	documents := []scanner.Document{document("README.md")}
+	for i := 0; i < autoExpandChildLimit+1; i++ {
+		documents = append(documents, document("docs/api/"+string(rune('a'+i))+".md"))
+	}
+	tree := NewTree(scanner.Result{Documents: documents})
+
+	if !tree.ExpandAndSelectDirectory("docs/api", 4) {
+		t.Fatal("ExpandAndSelectDirectory() = false, want true")
+	}
+	row, ok := tree.SelectedRow()
+	if !ok || row.RelPath != "docs/api" || !row.Expanded {
+		t.Fatalf("SelectedRow() = %#v, %v, want expanded docs/api", row, ok)
+	}
+	assertRelPaths(t, tree.VisibleRows()[:3], []string{
+		"docs",
+		"docs/api",
+		"docs/api/a.md",
+	})
+	if tree.ExpandAndSelectDirectory("missing", 4) {
+		t.Fatal("ExpandAndSelectDirectory(missing) = true, want false")
+	}
+}
+
 func TestTreeEmptyStateIsStable(t *testing.T) {
 	tree := NewTree(scanner.Result{})
 

@@ -9,20 +9,35 @@ import (
 
 const fileSearchMatchLimit = 12
 
-// FileSearch stores quick-open state for Markdown documents.
+// FileSearchMatch is a quick-open match for either a directory or document.
+type FileSearchMatch struct {
+	Kind     TreeNodeKind
+	RelPath  string
+	Document scanner.Document
+}
+
+// DisplayPath returns the path shown in the quick-open list.
+func (m FileSearchMatch) DisplayPath() string {
+	if m.Kind == TreeDirectory {
+		return m.RelPath + "/"
+	}
+	return m.RelPath
+}
+
+// FileSearch stores quick-open state for Markdown documents and directories.
 type FileSearch struct {
 	Open     bool
 	Query    string
-	Matches  []scanner.Document
+	Matches  []FileSearchMatch
 	Selected int
 
-	documents []scanner.Document
+	items []FileSearchMatch
 }
 
 // NewFileSearch creates a quick-open model over the scanned documents.
 func NewFileSearch(documents []scanner.Document) FileSearch {
 	search := FileSearch{
-		documents: append([]scanner.Document(nil), documents...),
+		items: fileSearchItems(documents),
 	}
 	search.refresh()
 	return search
@@ -72,15 +87,15 @@ func (s *FileSearch) Move(delta int) {
 }
 
 // Choose returns the selected match.
-func (s FileSearch) Choose() (scanner.Document, bool) {
+func (s FileSearch) Choose() (FileSearchMatch, bool) {
 	if s.Selected < 0 || s.Selected >= len(s.Matches) {
-		return scanner.Document{}, false
+		return FileSearchMatch{}, false
 	}
 	return s.Matches[s.Selected], true
 }
 
 func (s *FileSearch) refresh() {
-	matches := rankFileSearchMatches(s.documents, s.Query)
+	matches := rankFileSearchMatches(s.items, s.Query)
 	if len(matches) > fileSearchMatchLimit {
 		matches = matches[:fileSearchMatchLimit]
 	}
@@ -93,38 +108,63 @@ func (s *FileSearch) refresh() {
 }
 
 type fileSearchCandidate struct {
-	document scanner.Document
-	score    int
-	order    int
+	match FileSearchMatch
+	score int
+	order int
 }
 
-func rankFileSearchMatches(documents []scanner.Document, query string) []scanner.Document {
+func fileSearchItems(documents []scanner.Document) []FileSearchMatch {
+	items := make([]FileSearchMatch, 0, len(documents))
+	seenDirectories := make(map[string]struct{})
+	for _, document := range documents {
+		parts := documentParts(document)
+		for i := 0; i < len(parts)-1; i++ {
+			relPath := strings.Join(parts[:i+1], "/")
+			if _, ok := seenDirectories[relPath]; ok {
+				continue
+			}
+			seenDirectories[relPath] = struct{}{}
+			items = append(items, FileSearchMatch{
+				Kind:    TreeDirectory,
+				RelPath: relPath,
+			})
+		}
+		items = append(items, FileSearchMatch{
+			Kind:     TreeFile,
+			RelPath:  document.RelPath,
+			Document: document,
+		})
+	}
+	return items
+}
+
+func rankFileSearchMatches(items []FileSearchMatch, query string) []FileSearchMatch {
 	query = strings.ToLower(strings.TrimSpace(query))
-	candidates := make([]fileSearchCandidate, 0, len(documents))
-	for i, document := range documents {
-		score, ok := fileSearchScore(document.RelPath, query)
+	candidates := make([]fileSearchCandidate, 0, len(items))
+	for i, item := range items {
+		score, ok := fileSearchScore(item.RelPath, query)
 		if !ok {
 			continue
 		}
 		candidates = append(candidates, fileSearchCandidate{
-			document: document,
-			score:    score,
-			order:    i,
+			match: item,
+			score: score,
+			order: i,
 		})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].score != candidates[j].score {
 			return candidates[i].score < candidates[j].score
 		}
-		if candidates[i].document.RelPath != candidates[j].document.RelPath {
-			return candidates[i].document.RelPath < candidates[j].document.RelPath
+		if candidates[i].match.DisplayPath() != candidates[j].match.DisplayPath() {
+			return candidates[i].match.DisplayPath() < candidates[j].match.DisplayPath()
 		}
 		return candidates[i].order < candidates[j].order
 	})
 
-	matches := make([]scanner.Document, len(candidates))
+	matches := make([]FileSearchMatch, len(candidates))
 	for i, candidate := range candidates {
-		matches[i] = candidate.document
+		matches[i] = candidate.match
 	}
 	return matches
 }

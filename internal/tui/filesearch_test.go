@@ -17,7 +17,7 @@ func TestFileSearchRanksAndFiltersDocuments(t *testing.T) {
 	search.OpenSearch()
 	search.Insert("arch")
 
-	if got := relPathsFromDocuments(search.Matches); len(got) == 0 || got[0] != "tasks/0001-terminal-markdown-browser/architecture.md" {
+	if got := relPathsFromMatches(search.Matches); len(got) == 0 || got[0] != "tasks/0001-terminal-markdown-browser/architecture.md" {
 		t.Fatalf("Matches = %#v, want architecture first", got)
 	}
 
@@ -25,8 +25,23 @@ func TestFileSearchRanksAndFiltersDocuments(t *testing.T) {
 	search.Backspace()
 	search.Backspace()
 	search.Backspace()
-	if got := len(search.Matches); got != 4 {
-		t.Fatalf("after clearing query matches = %d, want all documents", got)
+	if got := len(search.Matches); got != 7 {
+		t.Fatalf("after clearing query matches = %d, want directories and documents", got)
+	}
+}
+
+func TestFileSearchMatchesDirectories(t *testing.T) {
+	search := NewFileSearch(scannerDocumentBuilders{
+		"README.md",
+		"tasks/0001-terminal-markdown-browser/user-flows.md",
+	}.documents())
+
+	search.OpenSearch()
+	search.Insert("tasks")
+
+	chosen, ok := search.Choose()
+	if !ok || chosen.Kind != TreeDirectory || chosen.RelPath != "tasks" || chosen.DisplayPath() != "tasks/" {
+		t.Fatalf("Choose() = %#v, %v, want tasks directory", chosen, ok)
 	}
 }
 
@@ -39,12 +54,12 @@ func TestFileSearchSupportsFuzzySubsequenceAndSelection(t *testing.T) {
 	search.OpenSearch()
 	search.Insert("uf")
 
-	if got := relPathsFromDocuments(search.Matches); len(got) != 1 || got[0] != "tasks/0001-terminal-markdown-browser/user-flows.md" {
+	if got := relPathsFromMatches(search.Matches); len(got) != 1 || got[0] != "tasks/0001-terminal-markdown-browser/user-flows.md" {
 		t.Fatalf("Matches = %#v, want fuzzy user-flows match", got)
 	}
 	search.Move(10)
 	chosen, ok := search.Choose()
-	if !ok || chosen.RelPath != "tasks/0001-terminal-markdown-browser/user-flows.md" {
+	if !ok || chosen.RelPath != "tasks/0001-terminal-markdown-browser/user-flows.md" || chosen.Kind != TreeFile {
 		t.Fatalf("Choose() = %#v, %v, want user-flows", chosen, ok)
 	}
 }
@@ -66,10 +81,10 @@ func (builders scannerDocumentBuilders) documents() []scanner.Document {
 	return documents
 }
 
-func relPathsFromDocuments(documents []scanner.Document) []string {
-	paths := make([]string, len(documents))
-	for i, document := range documents {
-		paths[i] = document.RelPath
+func relPathsFromMatches(matches []FileSearchMatch) []string {
+	paths := make([]string, len(matches))
+	for i, match := range matches {
+		paths[i] = match.RelPath
 	}
 	return paths
 }
