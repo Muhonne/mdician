@@ -8,7 +8,7 @@ Build `mdician`, a macOS-oriented terminal Markdown browser for developer worksp
 |------|-------|------|-------------|
 | [001](001.md) | Document Project Workflow | [x] | Add top-level user and agent documentation, including startup instructions, Gherkin user flows, and TDD workflow guidance. |
 | [002](002.md) | Initialize Go Project | [x] | Establish the Go module, command entrypoint, dependency baseline, and testable package structure for the terminal app. |
-| [003](003.md) | Implement Workspace Scanning | [ ] | Add Markdown-only workspace discovery for `.md` and `.markdown` files with required directory exclusions and empty workspace handling. |
+| [003](003.md) | Implement Workspace Scanning | [x] | Add Markdown-only workspace discovery for `.md` and `.markdown` files with required directory exclusions and empty workspace handling. |
 | [004](004.md) | Implement File Tree Model | [ ] | Build the sidebar tree behavior for expand/collapse, selection, keyboard navigation, and mouse selection. |
 | [005](005.md) | Implement Layout And Persistence | [ ] | Build two-pane layout state, sidebar resizing, terminal resize behavior, Markdown width constraints, and per-workspace config persistence. |
 | [006](006.md) | Implement Markdown Rendering And Viewport | [ ] | Add Glamour-backed dark Markdown rendering, viewport scrolling, content width cap, and wide-viewport left padding. |
