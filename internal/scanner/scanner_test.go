@@ -215,7 +215,7 @@ func (f fakeDirEntry) Type() fs.FileMode {
 }
 
 func (f fakeDirEntry) Info() (fs.FileInfo, error) {
-	return fakeFileInfo{name: f.name, mode: f.mode}, nil
+	return fakeFileInfo(f), nil
 }
 
 type fakeFileInfo struct {
