@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -281,6 +283,139 @@ func TestModelResizeReloadErrorsBecomeStatus(t *testing.T) {
 	}
 }
 
+func TestModelEditWithoutActiveDocumentSetsStatus(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+
+	updated, cmd := updateModelWithCmd(t, model, printable("e"))
+
+	if cmd != nil {
+		t.Fatal("edit command = non-nil, want nil without active document")
+	}
+	if !strings.Contains(updated.Status.Text, "No active Markdown file") {
+		t.Fatalf("Status = %q, want missing active document feedback", updated.Status.Text)
+	}
+}
+
+func TestModelEditStartsExternalEditorCommand(t *testing.T) {
+	t.Setenv("EDITOR", "test-editor --wait")
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	var captured *exec.Cmd
+	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
+		captured = command
+		return func() tea.Msg {
+			return callback(nil)
+		}
+	})
+	defer restore()
+
+	_, cmd := updateModelWithCmd(t, model, printable("e"))
+
+	if cmd == nil {
+		t.Fatal("edit command = nil, want external editor command")
+	}
+	if captured == nil {
+		t.Fatal("captured command = nil, want editor process")
+	}
+	want := []string{"test-editor", "--wait", a.Path}
+	if strings.Join(captured.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("Args = %#v, want %#v", captured.Args, want)
+	}
+}
+
+func TestModelEditCompletionReloadsDocumentAndClampsScroll(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": longDocument(40),
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 6})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	model.Focus = FocusViewport
+	model.Viewport.ScrollBy(30)
+	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
+		return func() tea.Msg {
+			if err := os.WriteFile(a.Path, []byte("# Edited\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return callback(nil)
+		}
+	})
+	defer restore()
+
+	model, cmd := updateModelWithCmd(t, model, printable("e"))
+	if cmd == nil {
+		t.Fatal("edit command = nil, want external editor command")
+	}
+	model = updateModel(t, model, cmd())
+
+	if !strings.Contains(model.Viewport.View(), "Edited") {
+		t.Fatalf("Viewport = %q, want edited content", model.Viewport.View())
+	}
+	if model.Viewport.ScrollY() > model.Viewport.MaxScrollY() {
+		t.Fatalf("ScrollY = %d, max = %d", model.Viewport.ScrollY(), model.Viewport.MaxScrollY())
+	}
+}
+
+func TestModelEditProcessFailureKeepsRunningAndReportsStatus(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
+		return func() tea.Msg {
+			return callback(errors.New("launch failed"))
+		}
+	})
+	defer restore()
+
+	model, cmd := updateModelWithCmd(t, model, printable("e"))
+	model = updateModel(t, model, cmd())
+
+	if model.Current.RelPath != "a.md" {
+		t.Fatalf("Current = %q, want a.md", model.Current.RelPath)
+	}
+	if !strings.Contains(model.Status.Text, "Editor a.md") || !strings.Contains(model.Status.Text, "launch failed") {
+		t.Fatalf("Status = %q, want editor failure", model.Status.Text)
+	}
+}
+
+func TestModelEditReloadFailureKeepsRunningAndReportsStatus(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
+		return func() tea.Msg {
+			if err := os.Remove(a.Path); err != nil {
+				t.Fatal(err)
+			}
+			return callback(nil)
+		}
+	})
+	defer restore()
+
+	model, cmd := updateModelWithCmd(t, model, printable("e"))
+	model = updateModel(t, model, cmd())
+
+	if model.Current.RelPath != "a.md" {
+		t.Fatalf("Current = %q, want a.md after failed reload", model.Current.RelPath)
+	}
+	if !strings.Contains(model.Status.Text, "Reload a.md") {
+		t.Fatalf("Status = %q, want reload error", model.Status.Text)
+	}
+}
+
 func TestModelQuitKeysReturnQuitCommand(t *testing.T) {
 	model := Model{}
 	for _, msg := range []tea.KeyPressMsg{
@@ -320,6 +455,21 @@ func updateModel(t *testing.T, model Model, msg tea.Msg) Model {
 	t.Helper()
 	updated, _ := model.Update(msg)
 	return updated.(Model)
+}
+
+func updateModelWithCmd(t *testing.T, model Model, msg tea.Msg) (Model, tea.Cmd) {
+	t.Helper()
+	updated, cmd := model.Update(msg)
+	return updated.(Model), cmd
+}
+
+func stubExecProcess(t *testing.T, stub func(*exec.Cmd, tea.ExecCallback) tea.Cmd) func() {
+	t.Helper()
+	previous := execProcess
+	execProcess = stub
+	return func() {
+		execProcess = previous
+	}
 }
 
 func clickViewport(t *testing.T, model Model, x, y int) Model {

@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"mdician/internal/config"
+	"mdician/internal/editor"
 	"mdician/internal/history"
 	"mdician/internal/layout"
 	"mdician/internal/links"
@@ -45,6 +46,13 @@ type Model struct {
 	store    config.Store
 	result   scanner.Result
 }
+
+type editorFinishedMsg struct {
+	Document scanner.Document
+	Err      error
+}
+
+var execProcess = tea.ExecProcess
 
 // NewModel creates a complete app shell from startup scan and preference state.
 func NewModel(result scanner.Result, preferences config.WorkspacePreferences, store config.Store) Model {
@@ -84,6 +92,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd := m.handleKey(msg); cmd != nil {
 			return m, cmd
 		}
+	case editorFinishedMsg:
+		m.handleEditorFinished(msg)
 	case tea.MouseClickMsg:
 		m.handleMouseClick(tea.Mouse(msg))
 	case tea.MouseMotionMsg:
@@ -124,8 +134,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "edit":
-		m.setStatus("Editor integration is not implemented yet")
-		return nil
+		return m.editCurrentDocument()
 	}
 
 	if m.Chooser.Open {
@@ -200,6 +209,32 @@ func (m *Model) handleTreeEvent(event TreeEvent) {
 	}
 }
 
+func (m *Model) editCurrentDocument() tea.Cmd {
+	if m.Current.Path == "" {
+		m.setStatus("No active Markdown file to edit")
+		return nil
+	}
+
+	document := m.Current
+	command := editor.Select(os.Environ())
+	process := command.Process(document.Path)
+	return execProcess(process, func(err error) tea.Msg {
+		return editorFinishedMsg{Document: document, Err: err}
+	})
+}
+
+func (m *Model) handleEditorFinished(msg editorFinishedMsg) {
+	if msg.Document.Path == "" {
+		m.setStatus("No active Markdown file to reload")
+		return
+	}
+
+	reloaded := m.reloadDocument(msg.Document, false)
+	if msg.Err != nil && reloaded {
+		m.setStatus(fmt.Sprintf("Editor %s: %v", msg.Document.RelPath, msg.Err))
+	}
+}
+
 func (m *Model) resolveReference(ref links.Reference) {
 	if m.Current.Path == "" {
 		return
@@ -257,6 +292,19 @@ func (m *Model) openDocument(document scanner.Document, recordHistory bool) {
 	if !m.renderDocument(string(source), true) {
 		m.Status = status.Message{Text: document.RelPath}
 	}
+}
+
+func (m *Model) reloadDocument(document scanner.Document, resetScroll bool) bool {
+	source, err := os.ReadFile(document.Path)
+	if err != nil {
+		m.setStatus(fmt.Sprintf("Reload %s: %v", document.RelPath, err))
+		return false
+	}
+	m.Current = document
+	if !m.renderDocument(string(source), resetScroll) {
+		m.Status = status.Message{Text: document.RelPath}
+	}
+	return true
 }
 
 func (m *Model) navigateBack() {
