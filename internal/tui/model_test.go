@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,22 @@ func TestNewModelUsesLayoutDimensionsAndRendersShell(t *testing.T) {
 	}
 }
 
+func TestModelViewUsesFullWindowTerminalMode(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"README.md": "# Hello\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 20})
+
+	view := model.View()
+
+	if !view.AltScreen {
+		t.Fatal("View().AltScreen = false, want full-window alternate screen")
+	}
+	if view.MouseMode != tea.MouseModeCellMotion {
+		t.Fatalf("View().MouseMode = %v, want cell-motion mouse mode", view.MouseMode)
+	}
+}
+
 func TestModelRenderUsesTwoPaneDarkANSIStyles(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"README.md": "# Hello\n",
@@ -56,10 +73,10 @@ func TestModelRenderUsesTwoPaneDarkANSIStyles(t *testing.T) {
 	view := model.render()
 
 	for _, want := range []string{
-		"48;5;238", // focused sidebar background
-		"48;5;232", // blurred viewport background
-		"38;5;39",  // divider accent
-		"48;5;236", // status background
+		"\x1b[38;5;255;40m", // focused sidebar background
+		"48;5;232",          // blurred viewport background
+		"38;5;39",           // divider accent
+		"48;5;236",          // status background
 		"README.md",
 		"|",
 		"Select a Markdown file",
@@ -78,13 +95,26 @@ func TestModelRenderUpdatesFocusedPaneAndSelectedTreeRowStyling(t *testing.T) {
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 90, Height: 8})
 
 	sidebarFocused := model.render()
-	if !strings.Contains(sidebarFocused, "48;5;238") {
-		t.Fatalf("sidebar-focused render missing focused sidebar style: %q", sidebarFocused)
+	if !strings.Contains(sidebarFocused, "\x1b[38;5;255;40m") {
+		t.Fatalf("sidebar-focused render missing black focused sidebar background: %q", sidebarFocused)
 	}
-	if !strings.Contains(sidebarFocused, "48;5;240") ||
-		!strings.Contains(sidebarFocused, "38;5;229") ||
-		!strings.Contains(sidebarFocused, "\x1b[1;") {
-		t.Fatalf("render missing selected tree row style: %q", sidebarFocused)
+	if strings.Contains(sidebarFocused, "48;5;238") {
+		t.Fatalf("sidebar-focused render contains grey focused sidebar background: %q", sidebarFocused)
+	}
+	if !strings.Contains(sidebarFocused, "38;5;255") {
+		t.Fatalf("sidebar-focused render missing bright focused row text: %q", sidebarFocused)
+	}
+	if strings.Contains(sidebarFocused, "38;5;245") {
+		t.Fatalf("sidebar-focused render contains dim row text: %q", sidebarFocused)
+	}
+	if !strings.Contains(sidebarFocused, "\x1b[1;") {
+		t.Fatalf("render missing bold selected tree row style: %q", sidebarFocused)
+	}
+	if !strings.Contains(sidebarFocused, "48;5;240") {
+		t.Fatalf("render missing selected tree row background: %q", sidebarFocused)
+	}
+	if strings.Contains(sidebarFocused, "38;5;229") {
+		t.Fatalf("render contains old yellow selected tree row text: %q", sidebarFocused)
 	}
 
 	model = updateModel(t, model, key(tea.KeyTab, "", 0))
@@ -92,8 +122,60 @@ func TestModelRenderUpdatesFocusedPaneAndSelectedTreeRowStyling(t *testing.T) {
 	if !strings.Contains(viewportFocused, "48;5;233") {
 		t.Fatalf("viewport-focused render missing focused viewport style: %q", viewportFocused)
 	}
+	if !strings.Contains(viewportFocused, "38;5;245") {
+		t.Fatalf("viewport-focused render missing dim blurred sidebar rows: %q", viewportFocused)
+	}
 	if viewportFocused == sidebarFocused {
 		t.Fatal("render output did not change when focus moved to viewport")
+	}
+}
+
+func TestModelSidebarRowsTruncateWithoutWrapping(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"tasks/0001-terminal-markdown-browser/step-007-link-history-apis.md": "# Long\n",
+	}, 12)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 60, Height: 8})
+
+	sidebar := xansi.Strip(model.renderSidebar(model.Layout.TerminalHeight))
+	lines := strings.Split(sidebar, "\n")
+	if len(lines) != model.Layout.TerminalHeight {
+		t.Fatalf("sidebar line count = %d, want %d", len(lines), model.Layout.TerminalHeight)
+	}
+	for _, line := range lines {
+		if width := xansi.StringWidth(line); width > model.Layout.SidebarWidth {
+			t.Fatalf("sidebar line width = %d, want <= %d: %q", width, model.Layout.SidebarWidth, line)
+		}
+	}
+	if !strings.Contains(sidebar, "...") {
+		t.Fatalf("sidebar = %q, want truncated row with ellipsis", sidebar)
+	}
+}
+
+func TestModelSidebarRendersTreeConnectorsAndFolderSuffix(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"docs/api/index.md": "# API\n",
+		"docs/guide.md":     "# Guide\n",
+		"README.md":         "# Root\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+
+	sidebar := xansi.Strip(model.renderSidebar(model.Layout.TerminalHeight))
+	for _, want := range []string{
+		"|- docs/",
+		"|  |- api/",
+		"|  |  |- index.md",
+		"|  |- guide.md",
+		"|- README.md",
+	} {
+		if !strings.Contains(sidebar, want) {
+			t.Fatalf("sidebar = %q, want connector row %q", sidebar, want)
+		}
+	}
+	if strings.Contains(sidebar, "`") {
+		t.Fatalf("sidebar = %q, want no backtick tree connector", sidebar)
+	}
+	if strings.Contains(sidebar, "v docs") || strings.Contains(sidebar, "> docs") {
+		t.Fatalf("sidebar = %q, want no disclosure marker", sidebar)
 	}
 }
 
@@ -236,6 +318,13 @@ func TestModelRoutesSidebarKeysAndEnterLoadsDocument(t *testing.T) {
 	model = updateModel(t, model, key(tea.KeyUp, "", 0))
 	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
 	assertCurrentDocument(t, model, "a.md")
+	if model.Focus != FocusViewport {
+		t.Fatalf("after opening file Focus = %v, want viewport", model.Focus)
+	}
+	model = updateModel(t, model, key(tea.KeyEscape, "", 0))
+	if model.Focus != FocusSidebar {
+		t.Fatalf("after Escape Focus = %v, want sidebar", model.Focus)
+	}
 }
 
 func TestModelRoutesSidebarCollapseExpandKeys(t *testing.T) {
@@ -284,6 +373,37 @@ func TestModelRoutesViewportKeysAndMouseWheel(t *testing.T) {
 	model = updateModel(t, model, tea.MouseWheelMsg{X: model.Layout.ViewportX, Y: 0, Button: tea.MouseWheelDown})
 	if model.Viewport.ScrollY() <= before {
 		t.Fatalf("after wheel ScrollY = %d, want > %d", model.Viewport.ScrollY(), before)
+	}
+}
+
+func TestModelRoutesSidebarMouseWheel(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 8; i++ {
+		files[fmt.Sprintf("%02d.md", i)] = "# Test\n"
+	}
+	model := testModel(t, files, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 5})
+
+	beforeViewportScroll := model.Viewport.ScrollY()
+	model = updateModel(t, model, tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelDown})
+
+	if model.Focus != FocusSidebar {
+		t.Fatalf("after sidebar wheel Focus = %v, want sidebar", model.Focus)
+	}
+	if model.Tree.ScrollY() != 1 {
+		t.Fatalf("after sidebar wheel Tree.ScrollY = %d, want 1", model.Tree.ScrollY())
+	}
+	if model.Viewport.ScrollY() != beforeViewportScroll {
+		t.Fatalf("viewport scrolled on sidebar wheel: got %d, want %d", model.Viewport.ScrollY(), beforeViewportScroll)
+	}
+	rendered := xansi.Strip(model.renderSidebar(model.Layout.TerminalHeight))
+	if strings.Contains(rendered, "00.md") || !strings.Contains(rendered, "01.md") {
+		t.Fatalf("rendered sidebar after wheel = %q, want scrolled window starting after 00.md", rendered)
+	}
+
+	model = updateModel(t, model, tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelUp})
+	if model.Tree.ScrollY() != 0 {
+		t.Fatalf("after sidebar wheel up Tree.ScrollY = %d, want 0", model.Tree.ScrollY())
 	}
 }
 

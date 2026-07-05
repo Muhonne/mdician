@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"mdician/internal/config"
 	"mdician/internal/editor"
@@ -109,6 +110,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // View satisfies tea.Model.
 func (m Model) View() tea.View {
 	view := tea.NewView(m.render())
+	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
 	return view
 }
@@ -146,9 +148,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case FocusSidebar:
 		if key, ok := normalizedTreeKey(msg); ok {
 			event := m.Tree.HandleKey(key)
+			m.Tree.EnsureSelectedVisible(m.Layout.TerminalHeight)
 			m.handleTreeEvent(event)
+			if key == TreeKeyEnter && event.HasDocument {
+				m.Focus = FocusViewport
+			}
 		}
 	case FocusViewport:
+		if msg.String() == "esc" {
+			m.Focus = FocusSidebar
+			return nil
+		}
 		if key, ok := normalizedViewportKey(msg); ok {
 			m.Viewport.HandleKey(key)
 		}
@@ -194,6 +204,11 @@ func (m *Model) handleMouseMotion(mouse tea.Mouse) {
 }
 
 func (m *Model) handleMouseWheel(mouse tea.Mouse) {
+	if m.inSidebar(mouse.X, mouse.Y) {
+		m.Focus = FocusSidebar
+		m.Tree.ScrollBy(mouseWheelDelta(mouse.Button), m.Layout.TerminalHeight)
+		return
+	}
 	if m.inViewport(mouse.X, mouse.Y) {
 		m.Focus = FocusViewport
 		m.Viewport.HandleMouseWheel(mouse.Button)
@@ -399,33 +414,64 @@ func (m Model) render() string {
 
 func (m Model) renderSidebar(height int) string {
 	rows := m.Tree.VisibleRows()
+	start := m.Tree.ScrollY()
 	lines := make([]string, max(0, height))
 	for i := range lines {
-		if i >= len(rows) {
+		rowIndex := start + i
+		if rowIndex >= len(rows) {
 			lines[i] = ""
 			continue
 		}
-		lines[i] = m.formatTreeRow(rows[i])
+		lines[i] = m.formatTreeRow(rows[rowIndex], m.Layout.SidebarWidth, m.Focus == FocusSidebar)
 	}
 	style := sidebarStyle(m.Focus == FocusSidebar).Width(m.Layout.SidebarWidth).Height(height)
 	return style.Render(strings.Join(lines, "\n"))
 }
 
-func (m Model) formatTreeRow(row TreeRow) string {
-	prefix := strings.Repeat("  ", row.Depth)
-	marker := " "
+func (m Model) formatTreeRow(row TreeRow, width int, focused bool) string {
+	name := row.Name
 	if row.Kind == TreeDirectory {
-		if row.Expanded {
-			marker = "v"
+		name += "/"
+	}
+	line := truncateLine(treeRowPrefix(row)+name, width)
+	if row.Selected {
+		return selectedRowStyle(focused).Render(line)
+	}
+	return treeRowStyle(focused).Render(line)
+}
+
+func treeRowPrefix(row TreeRow) string {
+	var prefix strings.Builder
+	for _, hasMore := range row.AncestorMore {
+		if hasMore {
+			prefix.WriteString("|  ")
 		} else {
-			marker = ">"
+			prefix.WriteString("   ")
 		}
 	}
-	line := prefix + marker + " " + row.Name
-	if row.Selected {
-		return selectedRowStyle.Render(line)
+	prefix.WriteString("|- ")
+	return prefix.String()
+}
+
+func truncateLine(line string, width int) string {
+	if width <= 0 {
+		return ""
 	}
-	return treeRowStyle.Render(line)
+	if xansi.StringWidth(line) <= width {
+		return line
+	}
+	return xansi.Truncate(line, width, "...")
+}
+
+func mouseWheelDelta(button tea.MouseButton) int {
+	switch button {
+	case tea.MouseWheelUp:
+		return -1
+	case tea.MouseWheelDown:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func (m Model) renderDivider(height int) string {
@@ -540,16 +586,20 @@ var (
 				Background(lipgloss.Color("235")).
 				Foreground(lipgloss.Color("245"))
 	sidebarFocusedStyle = sidebarBaseStyle.
-				Background(lipgloss.Color("238")).
+				Background(lipgloss.Color("0")).
 				Foreground(lipgloss.Color("255"))
 	sidebarBlurredStyle = sidebarBaseStyle.
 				Background(lipgloss.Color("235")).
 				Foreground(lipgloss.Color("245"))
-	treeRowStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("245"))
-	selectedRowStyle = lipgloss.NewStyle().
+	treeRowFocusedStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("255"))
+	treeRowBlurredStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("245"))
+	selectedRowFocusedStyle = treeRowFocusedStyle.
 				Background(lipgloss.Color("240")).
-				Foreground(lipgloss.Color("229")).
+				Bold(true)
+	selectedRowBlurredStyle = treeRowBlurredStyle.
+				Background(lipgloss.Color("240")).
 				Bold(true)
 	dividerStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("39")).
@@ -573,6 +623,20 @@ func sidebarStyle(focused bool) lipgloss.Style {
 		return sidebarFocusedStyle
 	}
 	return sidebarBlurredStyle
+}
+
+func treeRowStyle(focused bool) lipgloss.Style {
+	if focused {
+		return treeRowFocusedStyle
+	}
+	return treeRowBlurredStyle
+}
+
+func selectedRowStyle(focused bool) lipgloss.Style {
+	if focused {
+		return selectedRowFocusedStyle
+	}
+	return selectedRowBlurredStyle
 }
 
 func viewportStyle(focused bool) lipgloss.Style {

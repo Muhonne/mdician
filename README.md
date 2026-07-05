@@ -27,13 +27,15 @@ terminal Markdown browser behavior.
 
 ## Start The App
 
-Start `mdician` by passing the workspace directory to browse:
+Start `mdician` in the workspace directory to browse:
+
+`mdician`
+
+The app treats the current directory as the workspace boundary for Markdown
+scanning, document loading, link resolution, and per-workspace layout
+preferences. To browse a different workspace, pass it explicitly:
 
 `mdician <workspace-directory>`
-
-The workspace argument is required. The app will treat that directory as the
-boundary for Markdown scanning, document loading, link resolution, and
-per-workspace layout preferences.
 
 Startup behavior:
 
@@ -61,7 +63,7 @@ styling, and Glamour should render Markdown.
 
 Run the command directly from the repository root during development:
 
-`go run ./cmd/mdician <workspace-directory>`
+`go run ./cmd/mdician`
 
 ## Run Automated Tests
 

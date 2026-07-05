@@ -51,11 +51,12 @@ func TestReadmeDocumentsStartupBuildRunAndAutomatedTestCommands(t *testing.T) {
 
 	for _, want := range []string{
 		"## Start The App",
+		"`mdician`",
 		"`mdician <workspace-directory>`",
 		"## Build The App",
 		"`go build ./cmd/mdician`",
 		"## Run From Source",
-		"`go run ./cmd/mdician <workspace-directory>`",
+		"`go run ./cmd/mdician`",
 		"## Run Automated Tests",
 		"`go test ./...`",
 		"Manual-only acceptance is not sufficient",

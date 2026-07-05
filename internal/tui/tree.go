@@ -30,16 +30,20 @@ const (
 	TreeKeyK     TreeKey = "k"
 )
 
+const autoExpandChildLimit = 8
+
 // TreeRow is a visible sidebar row snapshot.
 type TreeRow struct {
-	Index    int
-	Depth    int
-	Name     string
-	RelPath  string
-	Kind     TreeNodeKind
-	Expanded bool
-	Selected bool
-	Document scanner.Document
+	Index        int
+	Depth        int
+	Name         string
+	RelPath      string
+	Kind         TreeNodeKind
+	Expanded     bool
+	Selected     bool
+	LastSibling  bool
+	AncestorMore []bool
+	Document     scanner.Document
 }
 
 // TreeEvent reports behavior that later TUI integration can react to.
@@ -63,6 +67,7 @@ type Tree struct {
 	roots    []*treeNode
 	expanded map[string]bool
 	selected int
+	scrollY  int
 }
 
 type treeNode struct {
@@ -157,40 +162,57 @@ func (b *treeBuilder) registerFile(relPath string) bool {
 }
 
 func (b *treeBuilder) expandDirectories() {
-	for relPath := range b.directories {
-		b.tree.expanded[relPath] = true
+	for relPath, directory := range b.directories {
+		b.tree.expanded[relPath] = len(directory.children) <= autoExpandChildLimit
 	}
 }
 
 // VisibleRows returns the rows visible under the current expand/collapse state.
 func (t *Tree) VisibleRows() []TreeRow {
 	rows := make([]TreeRow, 0)
-	var appendRows func(nodes []*treeNode, depth int)
-	appendRows = func(nodes []*treeNode, depth int) {
-		for _, node := range nodes {
+	var appendRows func(nodes []*treeNode, depth int, ancestorMore []bool)
+	appendRows = func(nodes []*treeNode, depth int, ancestorMore []bool) {
+		for i, node := range nodes {
+			lastSibling := i == len(nodes)-1
 			row := TreeRow{
-				Index:    len(rows),
-				Depth:    depth,
-				Name:     node.name,
-				RelPath:  node.relPath,
-				Kind:     node.kind,
-				Expanded: t.expanded[node.relPath],
-				Document: node.document,
+				Index:        len(rows),
+				Depth:        depth,
+				Name:         node.name,
+				RelPath:      node.relPath,
+				Kind:         node.kind,
+				Expanded:     t.expanded[node.relPath],
+				LastSibling:  lastSibling,
+				AncestorMore: append([]bool(nil), ancestorMore...),
+				Document:     node.document,
 			}
 			row.Selected = row.Index == t.selected
 			rows = append(rows, row)
 			if node.kind == TreeDirectory && t.expanded[node.relPath] {
-				appendRows(node.children, depth+1)
+				childAncestorMore := append(append([]bool(nil), ancestorMore...), !lastSibling)
+				appendRows(node.children, depth+1, childAncestorMore)
 			}
 		}
 	}
-	appendRows(t.roots, 0)
+	appendRows(t.roots, 0, nil)
 	return rows
 }
 
 // SelectedIndex returns the visible row index selected by the cursor.
 func (t *Tree) SelectedIndex() int {
 	return t.selected
+}
+
+// ScrollY returns the current top visible row index.
+func (t *Tree) ScrollY() int {
+	return t.scrollY
+}
+
+// MaxScrollY returns the largest valid top row index for a sidebar height.
+func (t *Tree) MaxScrollY(height int) int {
+	if height <= 0 {
+		return 0
+	}
+	return max(0, len(t.VisibleRows())-height)
 }
 
 // SelectedRow returns the selected visible row.
@@ -233,7 +255,7 @@ func (t *Tree) HitTest(x, y int, area layout.Area) (TreeHit, bool) {
 	if !area.Contains(x, y) {
 		return TreeHit{}, false
 	}
-	rowIndex := y - area.Y
+	rowIndex := t.scrollY + y - area.Y
 	rows := t.VisibleRows()
 	if rowIndex < 0 || rowIndex >= len(rows) {
 		return TreeHit{}, false
@@ -259,6 +281,28 @@ func (t *Tree) SelectMouse(x, y int, area layout.Area) TreeEvent {
 		event.Document = row.Document
 	}
 	return event
+}
+
+// ScrollBy moves the visible sidebar window by delta rows.
+func (t *Tree) ScrollBy(delta, height int) bool {
+	old := t.scrollY
+	t.scrollY += delta
+	t.clampScroll(height)
+	return t.scrollY != old
+}
+
+// EnsureSelectedVisible scrolls just enough to keep the selected row in view.
+func (t *Tree) EnsureSelectedVisible(height int) {
+	if height <= 0 || t.selected < 0 {
+		t.clampScroll(height)
+		return
+	}
+	if t.selected < t.scrollY {
+		t.scrollY = t.selected
+	} else if t.selected >= t.scrollY+height {
+		t.scrollY = t.selected - height + 1
+	}
+	t.clampScroll(height)
 }
 
 func (t *Tree) move(delta int) {
@@ -316,15 +360,24 @@ func (t *Tree) ensureSelection() {
 	rows := t.VisibleRows()
 	if len(rows) == 0 {
 		t.selected = -1
+		t.scrollY = 0
 		return
 	}
 	if t.selected < 0 {
 		t.selected = 0
-		return
-	}
-	if t.selected >= len(rows) {
+	} else if t.selected >= len(rows) {
 		t.selected = len(rows) - 1
 	}
+	if t.scrollY >= len(rows) {
+		t.scrollY = len(rows) - 1
+	}
+	if t.scrollY < 0 {
+		t.scrollY = 0
+	}
+}
+
+func (t *Tree) clampScroll(height int) {
+	t.scrollY = clamp(t.scrollY, 0, t.MaxScrollY(height))
 }
 
 func documentParts(document scanner.Document) []string {

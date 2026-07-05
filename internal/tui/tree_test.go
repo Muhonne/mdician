@@ -39,6 +39,33 @@ func TestNewTreeBuildsMarkdownHierarchy(t *testing.T) {
 	}
 }
 
+func TestNewTreeAutoCollapsesDirectoriesWithManyChildren(t *testing.T) {
+	documents := []scanner.Document{document("README.md")}
+	for i := 0; i < autoExpandChildLimit+1; i++ {
+		documents = append(documents, document("docs/"+string(rune('a'+i))+".md"))
+	}
+	tree := NewTree(scanner.Result{Documents: documents})
+
+	rows := tree.VisibleRows()
+	want := []rowExpectation{
+		{relPath: "docs", name: "docs", kind: TreeDirectory, depth: 0, expanded: false},
+		{relPath: "README.md", name: "README.md", kind: TreeFile, depth: 0},
+	}
+	assertRows(t, rows, want)
+
+	tree.HandleKey(TreeKeyRight)
+	rows = tree.VisibleRows()
+	if len(rows) != autoExpandChildLimit+3 {
+		t.Fatalf("len(VisibleRows()) after expand = %d, want docs, children, README", len(rows))
+	}
+	if rows[0].RelPath != "docs" || !rows[0].Expanded {
+		t.Fatalf("first row after expand = %#v, want expanded docs", rows[0])
+	}
+	if rows[1].RelPath != "docs/a.md" {
+		t.Fatalf("first child after expand = %q, want docs/a.md", rows[1].RelPath)
+	}
+}
+
 func TestTreeEmptyStateIsStable(t *testing.T) {
 	tree := NewTree(scanner.Result{})
 
@@ -207,6 +234,41 @@ func TestTreeMouseHitTestingAndSelection(t *testing.T) {
 	selected, ok := tree.SelectedDocument()
 	if !ok || selected.RelPath != event.Document.RelPath {
 		t.Fatalf("SelectedDocument() = %#v, %v; want same as mouse event %#v", selected, ok, event.Document)
+	}
+}
+
+func TestTreeScrollsVisibleWindowAndHitTesting(t *testing.T) {
+	tree := NewTree(scanner.Result{Documents: []scanner.Document{
+		document("00.md"),
+		document("01.md"),
+		document("02.md"),
+		document("03.md"),
+		document("04.md"),
+	}})
+	area := layout.Area{X: 0, Y: 2, Width: 20, Height: 2}
+
+	if !tree.ScrollBy(2, area.Height) {
+		t.Fatal("ScrollBy() = false, want visible window to move")
+	}
+	if tree.ScrollY() != 2 {
+		t.Fatalf("ScrollY() = %d, want 2", tree.ScrollY())
+	}
+	hit, ok := tree.HitTest(1, 2, area)
+	if !ok || hit.Row.RelPath != "02.md" {
+		t.Fatalf("HitTest() = %#v, %v, want top scrolled row 02.md", hit, ok)
+	}
+	event := tree.SelectMouse(1, 3, area)
+	if !event.HasDocument || event.Document.RelPath != "03.md" {
+		t.Fatalf("SelectMouse() = %#v, want scrolled row 03.md", event)
+	}
+
+	tree.ScrollBy(99, area.Height)
+	if tree.ScrollY() != 3 {
+		t.Fatalf("after large scroll ScrollY() = %d, want max 3", tree.ScrollY())
+	}
+	tree.ScrollBy(-99, area.Height)
+	if tree.ScrollY() != 0 {
+		t.Fatalf("after large reverse ScrollY() = %d, want 0", tree.ScrollY())
 	}
 }
 

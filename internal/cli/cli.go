@@ -14,7 +14,7 @@ import (
 	"mdician/internal/tui"
 )
 
-const usage = "usage: mdician <workspace-directory>"
+const usage = "usage: mdician [workspace-directory]"
 
 var runProgram = func(model tui.Model, output io.Writer) error {
 	_, err := tea.NewProgram(model, tea.WithOutput(output)).Run()
@@ -56,8 +56,11 @@ func Main(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func parseWorkspace(args []string) (string, error) {
+	if len(args) == 0 {
+		return ".", nil
+	}
 	if len(args) != 1 || args[0] == "" {
-		return "", fmt.Errorf("workspace directory argument required")
+		return "", fmt.Errorf("workspace directory argument must be provided at most once")
 	}
 	return args[0], nil
 }
