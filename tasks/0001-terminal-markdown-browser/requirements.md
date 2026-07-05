@@ -1,0 +1,73 @@
+# Requirements
+
+## Problem Statement
+
+Developers often need to read project Markdown documentation while staying inside their terminal workflow. Opening a full IDE, browser, or GUI notes app adds friction, breaks focus, and complicates terminal pane layouts that are already handled well by iTerm2, Terminal, and tmux.
+
+`mdician` solves this by providing a lightweight, keyboard-centric terminal Markdown browser for developer workspaces. It lets users browse Markdown files, render them cleanly in a dark terminal UI, navigate local document links with the mouse, resize the reading layout, and temporarily edit the active file through their normal terminal editor.
+
+## Success Criteria
+
+- [ ] A user can launch `mdician` against a workspace directory from the terminal.
+- [ ] The app displays a two-column terminal UI with a Markdown file tree on the left and a rendered Markdown viewport on the right.
+- [ ] The file tree includes `.md` and `.markdown` files only.
+- [ ] The file tree ignores heavy or irrelevant directories including `.git`, `node_modules`, `.build`, `dist`, and `vendor`.
+- [ ] The sidebar starts at 30 terminal columns wide and the viewport uses the remaining terminal width.
+- [ ] The sidebar can be resized by dragging the divider with the mouse.
+- [ ] The sidebar can be resized with `Shift+Left` and `Shift+Right`.
+- [ ] The selected sidebar width is remembered per workspace in the user config directory.
+- [ ] Rendered Markdown wraps at no more than 120 content columns.
+- [ ] When the viewport is wider than the Markdown content cap, rendered content has 6 columns of left padding.
+- [ ] The UI uses a compact dark theme with clear sidebar selection, active pane, clickable link, and divider styling.
+- [ ] `Tab` switches keyboard focus between the sidebar and viewport.
+- [ ] Mouse clicks set focus to the clicked pane.
+- [ ] Arrow keys are first-class navigation controls.
+- [ ] `j` and `k` work as aliases for down and up navigation.
+- [ ] In the sidebar, `Left` collapses folders and `Right` expands folders.
+- [ ] In the sidebar, `Enter` opens a file or toggles a folder.
+- [ ] In the viewport, `Up` and `Down` scroll by line.
+- [ ] In the viewport, `PageUp` and `PageDown` scroll by full page.
+- [ ] In the viewport, `u` and `d` scroll by half page.
+- [ ] Mouse wheel scrolling works in the rendered Markdown viewport.
+- [ ] Relative Markdown links can be activated by mouse click when they resolve to Markdown files inside the workspace.
+- [ ] Obsidian-style wiki-links can be activated by mouse click when they resolve to Markdown files inside the workspace.
+- [ ] Ambiguous wiki-links show a chooser rather than silently selecting one destination.
+- [ ] Broken, unsupported, or outside-workspace links show a transient status message and leave the current document open.
+- [ ] Document links are not keyboard-focusable and cannot be activated by keyboard.
+- [ ] `Backspace` navigates back through document history.
+- [ ] Pressing `e` opens the active Markdown file in the user's `$EDITOR`.
+- [ ] If `$EDITOR` is unset, editing falls back to a standard terminal editor.
+- [ ] After the external editor exits, `mdician` resumes and reloads the active file.
+- [ ] `q` and `Ctrl+C` gracefully quit the app.
+- [ ] If a workspace has no Markdown files, the app stays open and shows an empty state message.
+- [ ] Launching into a workspace does not require automatically opening a startup document.
+- [ ] Non-fatal errors, including file read errors and unresolved links, are shown as status messages.
+
+## Constraints
+
+- The implementation targets macOS terminal environments, especially iTerm2, Terminal, and tmux panes.
+- The app should use Go and the latest Charmbracelet v2 package APIs where available.
+- Bubble Tea should provide the terminal application model and event loop.
+- Lip Gloss and related Charmbracelet components may be used for layout and styling.
+- Glamour should provide high-quality terminal Markdown rendering.
+- Glow is not required as a dependency; it is only a visual quality reference if useful.
+- Markdown link extraction and resolution must be modeled separately from rendered ANSI output so mouse link activation is reliable enough for the custom viewport.
+- Workspace browsing is limited to Markdown documents, not source code or arbitrary files.
+- Widths are measured in terminal character columns, not percentages, except for informal initial layout descriptions.
+- The app should not write project-local configuration files into the workspace.
+- Per-workspace layout settings should be stored under the user config directory.
+- Outside-workspace link navigation is unsupported.
+
+## Non-Goals
+
+- `mdician` is not a Markdown editor.
+- `mdician` will not provide inline editing.
+- `mdician` will not parse source code, build ASTs, index code, or provide code search.
+- `mdician` will not browse non-Markdown files.
+- `mdician` will not act as a terminal window manager.
+- `mdician` will not manage iTerm2, Terminal, or tmux panes.
+- `mdician` will not shell out to Glow for rendering.
+- `mdician` will not embed Glow's full viewer UI.
+- `mdician` will not support keyboard traversal or keyboard activation of document links.
+- `mdician` will not open links outside the workspace root.
+- `mdician` will not require a startup document or last-opened-file restoration for the initial version.
