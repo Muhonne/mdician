@@ -1,0 +1,340 @@
+package tui
+
+import (
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"mdician/internal/scanner"
+)
+
+// TreeNodeKind identifies the type of sidebar tree node.
+type TreeNodeKind int
+
+const (
+	TreeDirectory TreeNodeKind = iota
+	TreeFile
+)
+
+// TreeKey is a normalized key understood by the sidebar tree model.
+type TreeKey string
+
+const (
+	TreeKeyUp    TreeKey = "up"
+	TreeKeyDown  TreeKey = "down"
+	TreeKeyLeft  TreeKey = "left"
+	TreeKeyRight TreeKey = "right"
+	TreeKeyEnter TreeKey = "enter"
+	TreeKeyJ     TreeKey = "j"
+	TreeKeyK     TreeKey = "k"
+)
+
+// TreeArea describes the sidebar row area in terminal cell coordinates.
+type TreeArea struct {
+	X      int
+	Y      int
+	Width  int
+	Height int
+}
+
+// TreeRow is a visible sidebar row snapshot.
+type TreeRow struct {
+	Index    int
+	Depth    int
+	Name     string
+	RelPath  string
+	Kind     TreeNodeKind
+	Expanded bool
+	Selected bool
+	Document scanner.Document
+}
+
+// TreeEvent reports behavior that later TUI integration can react to.
+type TreeEvent struct {
+	FocusSidebar     bool
+	HasRow           bool
+	Row              TreeRow
+	HasDocument      bool
+	Document         scanner.Document
+	DirectoryToggled bool
+}
+
+// TreeHit is the row found by mouse hit testing.
+type TreeHit struct {
+	Index int
+	Row   TreeRow
+}
+
+// Tree models the Markdown file sidebar independently from rendering.
+type Tree struct {
+	roots    []*treeNode
+	expanded map[string]bool
+	selected int
+}
+
+type treeNode struct {
+	name     string
+	relPath  string
+	kind     TreeNodeKind
+	document scanner.Document
+	children []*treeNode
+}
+
+// NewTree builds a Markdown tree from a scanner result.
+func NewTree(result scanner.Result) Tree {
+	tree := Tree{
+		expanded: make(map[string]bool),
+		selected: -1,
+	}
+
+	directories := make(map[string]*treeNode)
+	files := make(map[string]struct{})
+	for _, document := range result.Documents {
+		if !markdownRelPath(document.RelPath) {
+			continue
+		}
+		parts := documentParts(document)
+		if len(parts) == 0 {
+			continue
+		}
+
+		parentChildren := &tree.roots
+		for i := 0; i < len(parts)-1; i++ {
+			relPath := strings.Join(parts[:i+1], "/")
+			directory, ok := directories[relPath]
+			if !ok {
+				directory = &treeNode{
+					name:    parts[i],
+					relPath: relPath,
+					kind:    TreeDirectory,
+				}
+				directories[relPath] = directory
+				*parentChildren = append(*parentChildren, directory)
+			}
+			parentChildren = &directory.children
+		}
+
+		if _, exists := files[document.RelPath]; exists {
+			continue
+		}
+		files[document.RelPath] = struct{}{}
+		*parentChildren = append(*parentChildren, &treeNode{
+			name:     parts[len(parts)-1],
+			relPath:  document.RelPath,
+			kind:     TreeFile,
+			document: document,
+		})
+	}
+
+	sortTreeNodes(tree.roots)
+	for relPath := range directories {
+		tree.expanded[relPath] = true
+	}
+	tree.ensureSelection()
+
+	return tree
+}
+
+// VisibleRows returns the rows visible under the current expand/collapse state.
+func (t *Tree) VisibleRows() []TreeRow {
+	rows := make([]TreeRow, 0)
+	var appendRows func(nodes []*treeNode, depth int)
+	appendRows = func(nodes []*treeNode, depth int) {
+		for _, node := range nodes {
+			row := TreeRow{
+				Index:    len(rows),
+				Depth:    depth,
+				Name:     node.name,
+				RelPath:  node.relPath,
+				Kind:     node.kind,
+				Expanded: t.expanded[node.relPath],
+				Document: node.document,
+			}
+			row.Selected = row.Index == t.selected
+			rows = append(rows, row)
+			if node.kind == TreeDirectory && t.expanded[node.relPath] {
+				appendRows(node.children, depth+1)
+			}
+		}
+	}
+	appendRows(t.roots, 0)
+	return rows
+}
+
+// SelectedIndex returns the visible row index selected by the cursor.
+func (t *Tree) SelectedIndex() int {
+	return t.selected
+}
+
+// SelectedRow returns the selected visible row.
+func (t *Tree) SelectedRow() (TreeRow, bool) {
+	rows := t.VisibleRows()
+	if t.selected < 0 || t.selected >= len(rows) {
+		return TreeRow{}, false
+	}
+	return rows[t.selected], true
+}
+
+// SelectedDocument returns the selected file document.
+func (t *Tree) SelectedDocument() (scanner.Document, bool) {
+	row, ok := t.SelectedRow()
+	if !ok || row.Kind != TreeFile {
+		return scanner.Document{}, false
+	}
+	return row.Document, true
+}
+
+// HandleKey applies a normalized key to the tree and reports any activation.
+func (t *Tree) HandleKey(key TreeKey) TreeEvent {
+	switch key {
+	case TreeKeyUp, TreeKeyK:
+		t.move(-1)
+	case TreeKeyDown, TreeKeyJ:
+		t.move(1)
+	case TreeKeyLeft:
+		t.collapseSelected()
+	case TreeKeyRight:
+		t.expandSelected()
+	case TreeKeyEnter:
+		return t.activateSelected()
+	}
+	return TreeEvent{}
+}
+
+// HitTest maps a terminal cell coordinate to a visible sidebar row.
+func (t *Tree) HitTest(x, y int, area TreeArea) (TreeHit, bool) {
+	if !area.contains(x, y) {
+		return TreeHit{}, false
+	}
+	rowIndex := y - area.Y
+	rows := t.VisibleRows()
+	if rowIndex < 0 || rowIndex >= len(rows) {
+		return TreeHit{}, false
+	}
+	return TreeHit{Index: rowIndex, Row: rows[rowIndex]}, true
+}
+
+// SelectMouse selects a row by mouse coordinate and reports file activation.
+func (t *Tree) SelectMouse(x, y int, area TreeArea) TreeEvent {
+	event := TreeEvent{FocusSidebar: area.contains(x, y)}
+	hit, ok := t.HitTest(x, y, area)
+	if !ok {
+		return event
+	}
+
+	t.selected = hit.Index
+	rows := t.VisibleRows()
+	row := rows[t.selected]
+	event.HasRow = true
+	event.Row = row
+	if row.Kind == TreeFile {
+		event.HasDocument = true
+		event.Document = row.Document
+	}
+	return event
+}
+
+func (t *Tree) move(delta int) {
+	rows := t.VisibleRows()
+	if len(rows) == 0 {
+		t.selected = -1
+		return
+	}
+	t.selected += delta
+	if t.selected < 0 {
+		t.selected = 0
+	}
+	if t.selected >= len(rows) {
+		t.selected = len(rows) - 1
+	}
+}
+
+func (t *Tree) collapseSelected() {
+	row, ok := t.SelectedRow()
+	if !ok || row.Kind != TreeDirectory || !t.expanded[row.RelPath] {
+		return
+	}
+	t.expanded[row.RelPath] = false
+	t.ensureSelection()
+}
+
+func (t *Tree) expandSelected() {
+	row, ok := t.SelectedRow()
+	if !ok || row.Kind != TreeDirectory || t.expanded[row.RelPath] {
+		return
+	}
+	t.expanded[row.RelPath] = true
+	t.ensureSelection()
+}
+
+func (t *Tree) activateSelected() TreeEvent {
+	row, ok := t.SelectedRow()
+	if !ok {
+		return TreeEvent{}
+	}
+	event := TreeEvent{HasRow: true, Row: row}
+	if row.Kind == TreeDirectory {
+		t.expanded[row.RelPath] = !t.expanded[row.RelPath]
+		event.DirectoryToggled = true
+		event.Row.Expanded = t.expanded[row.RelPath]
+		t.ensureSelection()
+		return event
+	}
+	event.HasDocument = true
+	event.Document = row.Document
+	return event
+}
+
+func (t *Tree) ensureSelection() {
+	rows := t.VisibleRows()
+	if len(rows) == 0 {
+		t.selected = -1
+		return
+	}
+	if t.selected < 0 {
+		t.selected = 0
+		return
+	}
+	if t.selected >= len(rows) {
+		t.selected = len(rows) - 1
+	}
+}
+
+func (area TreeArea) contains(x, y int) bool {
+	return area.Width > 0 &&
+		area.Height > 0 &&
+		x >= area.X &&
+		x < area.X+area.Width &&
+		y >= area.Y &&
+		y < area.Y+area.Height
+}
+
+func documentParts(document scanner.Document) []string {
+	if len(document.Parts) > 0 {
+		return document.Parts
+	}
+	if document.RelPath == "" {
+		return nil
+	}
+	return strings.Split(document.RelPath, "/")
+}
+
+func markdownRelPath(relPath string) bool {
+	ext := strings.ToLower(filepath.Ext(relPath))
+	return ext == ".md" || ext == ".markdown"
+}
+
+func sortTreeNodes(nodes []*treeNode) {
+	sort.SliceStable(nodes, func(i, j int) bool {
+		if nodes[i].kind != nodes[j].kind {
+			return nodes[i].kind == TreeDirectory
+		}
+		if nodes[i].name != nodes[j].name {
+			return nodes[i].name < nodes[j].name
+		}
+		return nodes[i].relPath < nodes[j].relPath
+	})
+	for _, node := range nodes {
+		sortTreeNodes(node.children)
+	}
+}
