@@ -1,0 +1,174 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"mdician/internal/scanner"
+)
+
+func TestViewportTracksAndClampsScrollPosition(t *testing.T) {
+	viewport := viewportWithLines(10, 3, 8)
+
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("initial ScrollY = %d, want 0", viewport.ScrollY())
+	}
+	if viewport.MaxScrollY() != 5 {
+		t.Fatalf("MaxScrollY = %d, want 5", viewport.MaxScrollY())
+	}
+
+	viewport.ScrollBy(99)
+	if viewport.ScrollY() != 5 {
+		t.Fatalf("after large down ScrollY = %d, want max 5", viewport.ScrollY())
+	}
+	viewport.ScrollBy(-99)
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("after large up ScrollY = %d, want 0", viewport.ScrollY())
+	}
+}
+
+func TestViewportLineScrolling(t *testing.T) {
+	viewport := viewportWithLines(10, 3, 8)
+
+	if !viewport.HandleKey(ViewportKeyDown) {
+		t.Fatal("Down changed = false, want true")
+	}
+	if viewport.ScrollY() != 1 {
+		t.Fatalf("after Down ScrollY = %d, want 1", viewport.ScrollY())
+	}
+	if !viewport.HandleKey(ViewportKeyUp) {
+		t.Fatal("Up changed = false, want true")
+	}
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("after Up ScrollY = %d, want 0", viewport.ScrollY())
+	}
+	if viewport.HandleKey(ViewportKeyUp) {
+		t.Fatal("Up at top changed = true, want false")
+	}
+}
+
+func TestViewportFullPageScrolling(t *testing.T) {
+	viewport := viewportWithLines(10, 4, 20)
+
+	viewport.HandleKey(ViewportKeyPageDown)
+	if viewport.ScrollY() != 4 {
+		t.Fatalf("after PageDown ScrollY = %d, want 4", viewport.ScrollY())
+	}
+	viewport.HandleKey(ViewportKeyPageUp)
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("after PageUp ScrollY = %d, want 0", viewport.ScrollY())
+	}
+}
+
+func TestViewportHalfPageScrolling(t *testing.T) {
+	viewport := viewportWithLines(10, 5, 20)
+
+	viewport.HandleKey(ViewportKeyHalfDown)
+	if viewport.ScrollY() != 2 {
+		t.Fatalf("after d ScrollY = %d, want half page 2", viewport.ScrollY())
+	}
+	viewport.HandleKey(ViewportKeyHalfUp)
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("after u ScrollY = %d, want 0", viewport.ScrollY())
+	}
+
+	tiny := viewportWithLines(10, 1, 3)
+	tiny.HandleKey(ViewportKeyHalfDown)
+	if tiny.ScrollY() != 1 {
+		t.Fatalf("after d in one-line viewport ScrollY = %d, want at least one line", tiny.ScrollY())
+	}
+}
+
+func TestViewportMouseWheelScrolling(t *testing.T) {
+	viewport := viewportWithLines(10, 3, 8)
+
+	if !viewport.HandleMouseWheel(tea.MouseWheelDown) {
+		t.Fatal("wheel down changed = false, want true")
+	}
+	if viewport.ScrollY() != 1 {
+		t.Fatalf("after wheel down ScrollY = %d, want 1", viewport.ScrollY())
+	}
+	if !viewport.HandleMouseWheel(tea.MouseWheelUp) {
+		t.Fatal("wheel up changed = false, want true")
+	}
+	if viewport.ScrollY() != 0 {
+		t.Fatalf("after wheel up ScrollY = %d, want 0", viewport.ScrollY())
+	}
+}
+
+func TestViewportVisibleLinesAndResizeClamp(t *testing.T) {
+	viewport := viewportWithLines(10, 3, 6)
+	viewport.ScrollBy(3)
+
+	visible := viewport.VisibleLines()
+	if len(visible) != 3 || visible[0] != "line-03" || visible[2] != "line-05" {
+		t.Fatalf("VisibleLines() = %#v, want lines 3..5", visible)
+	}
+
+	viewport.SetSize(10, 5)
+	if viewport.ScrollY() != 1 {
+		t.Fatalf("after taller resize ScrollY = %d, want clamped max 1", viewport.ScrollY())
+	}
+}
+
+func TestViewportEmptyContentIsStable(t *testing.T) {
+	viewport := NewViewport(10, 5)
+
+	if viewport.LineCount() != 1 {
+		t.Fatalf("LineCount = %d, want one empty display line", viewport.LineCount())
+	}
+	if viewport.ScrollY() != 0 || viewport.MaxScrollY() != 0 {
+		t.Fatalf("ScrollY/MaxScrollY = %d/%d, want 0/0", viewport.ScrollY(), viewport.MaxScrollY())
+	}
+}
+
+func TestModelViewportScrollingDoesNotAffectSidebarSelection(t *testing.T) {
+	tree := NewTree(scanner.Result{Documents: []scanner.Document{
+		{Path: "/workspace/a.md", RelPath: "a.md", Parts: []string{"a.md"}},
+		{Path: "/workspace/b.md", RelPath: "b.md", Parts: []string{"b.md"}},
+	}})
+	tree.HandleKey(TreeKeyDown)
+	before := tree.SelectedIndex()
+
+	model := Model{
+		Tree:     tree,
+		Viewport: viewportWithLines(10, 3, 8),
+		Focus:    FocusViewport,
+	}
+
+	updated, _ := model.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyDown}))
+	after := updated.(Model)
+
+	if after.Viewport.ScrollY() != 1 {
+		t.Fatalf("Viewport ScrollY = %d, want 1", after.Viewport.ScrollY())
+	}
+	if after.Tree.SelectedIndex() != before {
+		t.Fatalf("Tree selected = %d, want unchanged %d", after.Tree.SelectedIndex(), before)
+	}
+}
+
+func TestModelMouseWheelScrollsViewport(t *testing.T) {
+	model := Model{
+		Viewport: viewportWithLines(10, 3, 8),
+	}
+
+	updated, _ := model.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	after := updated.(Model)
+
+	if after.Viewport.ScrollY() != 1 {
+		t.Fatalf("Viewport ScrollY = %d, want 1 after mouse wheel", after.Viewport.ScrollY())
+	}
+}
+
+func viewportWithLines(width, height, count int) Viewport {
+	viewport := NewViewport(width, height)
+	lines := make([]string, count)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line-%02d", i)
+	}
+	viewport.SetContent(strings.Join(lines, "\n"))
+	return viewport
+}
