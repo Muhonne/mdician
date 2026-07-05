@@ -6,9 +6,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	tea "charm.land/bubbletea/v2"
+
+	"mdician/internal/config"
+	"mdician/internal/scanner"
+	"mdician/internal/tui"
 )
 
 const usage = "usage: mdician <workspace-directory>"
+
+var runProgram = func(model tui.Model, output io.Writer) error {
+	_, err := tea.NewProgram(model, tea.WithOutput(output)).Run()
+	return err
+}
 
 // Main runs the command-line entrypoint and returns a process exit code.
 func Main(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -24,7 +35,23 @@ func Main(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 
-	fmt.Fprintf(stdout, "mdician scaffold\nworkspace: %s\nstatus: terminal UI not implemented yet\n", resolved)
+	result, err := scanner.Scan(resolved)
+	if err != nil {
+		fmt.Fprintf(stderr, "mdician: %v\n", err)
+		return 1
+	}
+
+	store := config.DefaultStore()
+	preferences, issue := store.Load(result.Workspace)
+	model := tui.NewModel(result, preferences, store)
+	if issue != nil {
+		model.Status.Text = issue.Error()
+	}
+
+	if err := runProgram(model, stdout); err != nil {
+		fmt.Fprintf(stderr, "mdician: %v\n", err)
+		return 1
+	}
 	return 0
 }
 

@@ -13,6 +13,6 @@ Build `mdician`, a macOS-oriented terminal Markdown browser for developer worksp
 | [005](005.md) | Implement Layout And Persistence | [x] | Build two-pane layout state, sidebar resizing, terminal resize behavior, Markdown width constraints, and per-workspace config persistence. |
 | [006](006.md) | Implement Markdown Rendering And Viewport | [x] | Add Glamour-backed dark Markdown rendering, viewport scrolling, content width cap, and wide-viewport left padding. |
 | [007](007.md) | Implement Link Resolution And History | [x] | Add relative-link and wiki-link extraction, mouse-only link activation, ambiguous wiki chooser behavior, unsupported-link status handling, and back navigation history. |
-| [008](008.md) | Implement Bubble Tea App Shell | [ ] | Integrate scanner, tree, layout, viewport, renderer, links, status messages, focus routing, mouse handling, and graceful quit into the TUI. |
+| [008](008.md) | Implement Bubble Tea App Shell | [x] | Integrate scanner, tree, layout, viewport, renderer, links, status messages, focus routing, mouse handling, and graceful quit into the TUI. |
 | [009](009.md) | Implement External Editor Escape Hatch | [ ] | Add `$EDITOR` integration with fallback editor behavior, TUI suspension/resumption, and active document reload after editing. |
 | [010](010.md) | Complete Automated Verification | [ ] | Add unit, integration, and terminal UI verification for the required behaviors, including documentation workflow checks and no manual testing requirement. |

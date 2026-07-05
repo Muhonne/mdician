@@ -196,8 +196,10 @@ func TestModelMouseWheelScrollsViewport(t *testing.T) {
 	model := Model{
 		Viewport: viewportWithLines(10, 3, 8),
 	}
+	model.Layout.ResizeTerminal(50, 10)
+	model.Viewport.SetSize(model.Layout.ViewportWidth, 3)
 
-	updated, _ := model.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	updated, _ := model.Update(tea.MouseWheelMsg{X: model.Layout.ViewportX, Y: 0, Button: tea.MouseWheelDown})
 	after := updated.(Model)
 
 	if after.Viewport.ScrollY() != 1 {

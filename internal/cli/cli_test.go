@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"mdician/internal/tui"
 )
 
 func TestMainRequiresExactlyOneWorkspaceArgument(t *testing.T) {
@@ -37,8 +40,28 @@ func TestMainRequiresExactlyOneWorkspaceArgument(t *testing.T) {
 
 func TestMainAcceptsWorkspaceDirectoryArgument(t *testing.T) {
 	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
+	var ran bool
+	oldRunProgram := runProgram
+	runProgram = func(model tui.Model, output io.Writer) error {
+		ran = true
+		if output != &stdout {
+			t.Fatalf("runProgram output = %T, want CLI stdout buffer", output)
+		}
+		wantWorkspace, err := filepath.EvalSymlinks(workspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if model.Workspace != wantWorkspace {
+			t.Fatalf("model.Workspace = %q, want %q", model.Workspace, wantWorkspace)
+		}
+		return nil
+	}
+	t.Cleanup(func() { runProgram = oldRunProgram })
 
 	code := Main([]string{workspace}, &stdout, &stderr)
 
@@ -48,12 +71,11 @@ func TestMainAcceptsWorkspaceDirectoryArgument(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty", stderr.String())
 	}
-	wantWorkspaceLine := "workspace: " + workspace
-	if !strings.Contains(stdout.String(), wantWorkspaceLine) {
-		t.Fatalf("stdout = %q, want %q", stdout.String(), wantWorkspaceLine)
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "terminal UI not implemented yet") {
-		t.Fatalf("stdout = %q, want scaffold status", stdout.String())
+	if !ran {
+		t.Fatal("runProgram was not called")
 	}
 }
 
