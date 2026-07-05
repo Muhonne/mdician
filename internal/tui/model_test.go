@@ -132,7 +132,7 @@ func TestModelRenderUpdatesFocusedPaneAndSelectedTreeRowStyling(t *testing.T) {
 
 func TestModelSidebarRowsTruncateWithoutWrapping(t *testing.T) {
 	model := testModel(t, map[string]string{
-		"tasks/0001-terminal-markdown-browser/step-007-link-history-apis.md": "# Long\n",
+		"step-007-link-history-apis-with-a-very-long-name.md": "# Long\n",
 	}, 12)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 60, Height: 8})
 
@@ -158,6 +158,7 @@ func TestModelSidebarRendersTreeConnectorsAndFolderSuffix(t *testing.T) {
 		"README.md":         "# Root\n",
 	}, 0)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+	model.Tree.ExpandAndSelectDirectory("docs/api", model.Layout.TerminalHeight)
 
 	sidebar := xansi.Strip(model.renderSidebar(model.Layout.TerminalHeight))
 	for _, want := range []string{
@@ -498,7 +499,7 @@ func TestModelQuickOpenSearchExpandsFolderMatch(t *testing.T) {
 	files := map[string]string{
 		"README.md": "# Root\n",
 	}
-	for i := 0; i < autoExpandChildLimit+1; i++ {
+	for i := 0; i < 9; i++ {
 		files[fmt.Sprintf("tasks/%02d.md", i)] = "# Task\n"
 	}
 	model := testModel(t, files, 0)

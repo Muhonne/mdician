@@ -19,10 +19,7 @@ func TestNewTreeBuildsMarkdownHierarchy(t *testing.T) {
 
 	rows := tree.VisibleRows()
 	want := []rowExpectation{
-		{relPath: "docs", name: "docs", kind: TreeDirectory, depth: 0, expanded: true},
-		{relPath: "docs/api", name: "api", kind: TreeDirectory, depth: 1, expanded: true},
-		{relPath: "docs/api/index.md", name: "index.md", kind: TreeFile, depth: 2},
-		{relPath: "docs/guide.markdown", name: "guide.markdown", kind: TreeFile, depth: 1},
+		{relPath: "docs", name: "docs", kind: TreeDirectory, depth: 0, expanded: false},
 		{relPath: "README.md", name: "README.md", kind: TreeFile, depth: 0},
 	}
 	assertRows(t, rows, want)
@@ -39,12 +36,12 @@ func TestNewTreeBuildsMarkdownHierarchy(t *testing.T) {
 	}
 }
 
-func TestNewTreeAutoCollapsesDirectoriesWithManyChildren(t *testing.T) {
-	documents := []scanner.Document{document("README.md")}
-	for i := 0; i < autoExpandChildLimit+1; i++ {
-		documents = append(documents, document("docs/"+string(rune('a'+i))+".md"))
-	}
-	tree := NewTree(scanner.Result{Documents: documents})
+func TestNewTreeStartsWithAllDirectoriesCollapsed(t *testing.T) {
+	tree := NewTree(scanner.Result{Documents: []scanner.Document{
+		document("docs/api/index.md"),
+		document("docs/guide.md"),
+		document("README.md"),
+	}})
 
 	rows := tree.VisibleRows()
 	want := []rowExpectation{
@@ -55,20 +52,20 @@ func TestNewTreeAutoCollapsesDirectoriesWithManyChildren(t *testing.T) {
 
 	tree.HandleKey(TreeKeyRight)
 	rows = tree.VisibleRows()
-	if len(rows) != autoExpandChildLimit+3 {
-		t.Fatalf("len(VisibleRows()) after expand = %d, want docs, children, README", len(rows))
+	if len(rows) != 4 {
+		t.Fatalf("len(VisibleRows()) after expand = %d, want docs, api, guide, README", len(rows))
 	}
 	if rows[0].RelPath != "docs" || !rows[0].Expanded {
 		t.Fatalf("first row after expand = %#v, want expanded docs", rows[0])
 	}
-	if rows[1].RelPath != "docs/a.md" {
-		t.Fatalf("first child after expand = %q, want docs/a.md", rows[1].RelPath)
+	if rows[1].RelPath != "docs/api" || rows[1].Expanded {
+		t.Fatalf("first child after expand = %#v, want collapsed docs/api", rows[1])
 	}
 }
 
 func TestTreeExpandAndSelectDirectory(t *testing.T) {
 	documents := []scanner.Document{document("README.md")}
-	for i := 0; i < autoExpandChildLimit+1; i++ {
+	for i := 0; i < 9; i++ {
 		documents = append(documents, document("docs/api/"+string(rune('a'+i))+".md"))
 	}
 	tree := NewTree(scanner.Result{Documents: documents})
@@ -165,11 +162,11 @@ func TestTreeExpandCollapseKeys(t *testing.T) {
 	assertRelPaths(t, tree.VisibleRows(), []string{
 		"docs",
 		"docs/api",
-		"docs/api/index.md",
 		"docs/guide.md",
 		"README.md",
 	})
 
+	tree.HandleKey(TreeKeyDown)
 	tree.HandleKey(TreeKeyRight)
 	assertRelPaths(t, tree.VisibleRows(), []string{
 		"docs",
@@ -179,7 +176,6 @@ func TestTreeExpandCollapseKeys(t *testing.T) {
 		"README.md",
 	})
 
-	tree.HandleKey(TreeKeyDown)
 	tree.HandleKey(TreeKeyDown)
 	if row, ok := tree.SelectedRow(); !ok || row.Kind != TreeFile {
 		t.Fatalf("SelectedRow() = %#v, %v, want file row", row, ok)
@@ -203,8 +199,9 @@ func TestTreeEnterTogglesDirectoriesAndReportsFiles(t *testing.T) {
 	if !event.HasRow || !event.DirectoryToggled {
 		t.Fatalf("directory Enter event = %#v, want toggled row", event)
 	}
-	assertRelPaths(t, tree.VisibleRows(), []string{"docs", "README.md"})
+	assertRelPaths(t, tree.VisibleRows(), []string{"docs", "docs/guide.md", "README.md"})
 
+	tree.HandleKey(TreeKeyDown)
 	tree.HandleKey(TreeKeyDown)
 	event = tree.HandleKey(TreeKeyEnter)
 	if !event.HasDocument || event.Document.RelPath != "README.md" {
@@ -221,6 +218,7 @@ func TestTreeMouseHitTestingAndSelection(t *testing.T) {
 		document("docs/guide.md"),
 		document("README.md"),
 	}})
+	tree.HandleKey(TreeKeyRight)
 	area := layout.Area{X: 10, Y: 5, Width: 30, Height: 10}
 
 	hit, ok := tree.HitTest(12, 6, area)

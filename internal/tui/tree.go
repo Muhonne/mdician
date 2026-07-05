@@ -30,8 +30,6 @@ const (
 	TreeKeyK     TreeKey = "k"
 )
 
-const autoExpandChildLimit = 8
-
 // TreeRow is a visible sidebar row snapshot.
 type TreeRow struct {
 	Index        int
@@ -162,8 +160,8 @@ func (b *treeBuilder) registerFile(relPath string) bool {
 }
 
 func (b *treeBuilder) expandDirectories() {
-	for relPath, directory := range b.directories {
-		b.tree.expanded[relPath] = len(directory.children) <= autoExpandChildLimit
+	for relPath := range b.directories {
+		b.tree.expanded[relPath] = false
 	}
 }
 
