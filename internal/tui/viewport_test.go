@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"mdician/internal/links"
 	"mdician/internal/scanner"
 )
 
@@ -96,6 +97,47 @@ func TestViewportMouseWheelScrolling(t *testing.T) {
 	}
 	if viewport.ScrollY() != 0 {
 		t.Fatalf("after wheel up ScrollY = %d, want 0", viewport.ScrollY())
+	}
+}
+
+func TestViewportLinkHitTestingAccountsForScroll(t *testing.T) {
+	viewport := viewportWithLines(30, 3, 8)
+	viewport.SetLinkReferences([]links.Reference{
+		{Target: "hidden.md", Text: "Hidden", Line: 0, StartColumn: 0, EndColumn: 6},
+		{Target: "guide.md", Text: "Guide", Line: 3, StartColumn: 8, EndColumn: 13},
+	})
+	viewport.ScrollBy(2)
+
+	ref, ok := viewport.HitTestLink(9, 1)
+	if !ok || ref.Target != "guide.md" {
+		t.Fatalf("HitTestLink(9, 1) = %#v, %v; want guide.md", ref, ok)
+	}
+	if _, ok := viewport.HitTestLink(9, 0); ok {
+		t.Fatal("HitTestLink on non-link row ok = true, want false")
+	}
+	if _, ok := viewport.HitTestLink(14, 1); ok {
+		t.Fatal("HitTestLink outside link columns ok = true, want false")
+	}
+	if _, ok := viewport.HitTestLink(0, -1); ok {
+		t.Fatal("HitTestLink outside viewport ok = true, want false")
+	}
+}
+
+func TestViewportClickActivatesLinksButEnterDoesNot(t *testing.T) {
+	viewport := NewViewport(20, 4)
+	viewport.SetLinkReferences([]links.Reference{
+		{Target: "guide.md", Text: "Guide", Line: 0, StartColumn: 2, EndColumn: 7},
+	})
+
+	ref, ok := viewport.ActivateLinkAt(3, 0)
+	if !ok || ref.Target != "guide.md" {
+		t.Fatalf("ActivateLinkAt(3, 0) = %#v, %v; want guide.md", ref, ok)
+	}
+	if viewport.HandleKey(ViewportKeyEnter) {
+		t.Fatal("HandleKey(enter) = true, want false for mouse-only links")
+	}
+	if len(viewport.LinkReferences()) != 1 {
+		t.Fatalf("LinkReferences() length = %d, want no keyboard focus targets created", len(viewport.LinkReferences()))
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"mdician/internal/links"
 )
 
 // ViewportKey is a normalized key understood by the Markdown viewport.
@@ -16,14 +18,16 @@ const (
 	ViewportKeyPageDown ViewportKey = "pgdown"
 	ViewportKeyHalfUp   ViewportKey = "u"
 	ViewportKeyHalfDown ViewportKey = "d"
+	ViewportKeyEnter    ViewportKey = "enter"
 )
 
 // Viewport stores rendered Markdown lines and vertical scroll state.
 type Viewport struct {
-	width   int
-	height  int
-	lines   []string
-	scrollY int
+	width          int
+	height         int
+	lines          []string
+	scrollY        int
+	linkReferences []links.Reference
 }
 
 // NewViewport creates a viewport with stable dimensions and empty content.
@@ -89,6 +93,37 @@ func (v Viewport) VisibleLines() []string {
 	visible := make([]string, end-v.scrollY)
 	copy(visible, v.lines[v.scrollY:end])
 	return visible
+}
+
+// SetLinkReferences replaces the source-level references used for hit testing.
+func (v *Viewport) SetLinkReferences(references []links.Reference) {
+	v.linkReferences = append([]links.Reference(nil), references...)
+}
+
+// LinkReferences returns source-level link references without focus state.
+func (v Viewport) LinkReferences() []links.Reference {
+	return append([]links.Reference(nil), v.linkReferences...)
+}
+
+// HitTestLink maps viewport-relative terminal coordinates to a link reference.
+func (v Viewport) HitTestLink(x, y int) (links.Reference, bool) {
+	if x < 0 || y < 0 || x >= v.width || y >= v.height {
+		return links.Reference{}, false
+	}
+	line := v.scrollY + y
+	for _, reference := range v.linkReferences {
+		if reference.Line == line &&
+			x >= reference.StartColumn &&
+			x < reference.EndColumn {
+			return reference, true
+		}
+	}
+	return links.Reference{}, false
+}
+
+// ActivateLinkAt activates a document link by mouse position only.
+func (v Viewport) ActivateLinkAt(x, y int) (links.Reference, bool) {
+	return v.HitTestLink(x, y)
 }
 
 // View returns the visible rendered content.
