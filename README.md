@@ -5,7 +5,7 @@ workspaces. It is intended for developers who want to read project
 documentation inside iTerm2, Terminal, or tmux without opening a browser,
 IDE, or GUI notes app.
 
-The planned app is a compact two-pane terminal UI:
+The app is a compact two-pane terminal UI:
 
 - A left sidebar shows only Markdown files from the selected workspace.
 - A right viewport renders the selected Markdown document with Glamour.
@@ -99,15 +99,16 @@ decisions:
 | --- | --- |
 | `Tab` | Switch focus between the file tree and rendered viewport |
 | `Up` / `Down` | Move up or down in the focused pane |
-| `j` / `k` | Move down or up as convenience aliases |
+| `j` / `k` | Move down or up in the sidebar as convenience aliases |
 | `Left` / `Right` | Collapse or expand folders in the sidebar |
 | `Shift+Left` / `Shift+Right` | Decrease or increase sidebar width |
 | `Enter` | Open a file or toggle a folder in the sidebar |
 | `PageUp` / `PageDown` | Scroll the viewport by a full page |
 | `u` / `d` | Scroll the viewport by a half page |
+| Mouse wheel | Scroll the rendered viewport |
 | Mouse click | Set focus, select files, drag the divider, or activate document links |
 | `Backspace` | Return to the previous document in history |
-| `e` | Open the active Markdown file in `$EDITOR` or a fallback editor |
+| `e` | Open the active Markdown file in `$EDITOR` or fallback to `vi` |
 | `q` / `Ctrl+C` | Quit gracefully |
 
 ## Documentation
