@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"mdician/internal/config"
+	"mdician/internal/layout"
 	"mdician/internal/scanner"
 )
 
@@ -42,6 +44,143 @@ func TestNewModelUsesLayoutDimensionsAndRendersShell(t *testing.T) {
 	model.Focus = FocusViewport
 	if focusedViewport := model.render(); focusedViewport == view {
 		t.Fatal("render output did not change when active pane changed")
+	}
+}
+
+func TestModelRenderUsesTwoPaneDarkANSIStyles(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"README.md": "# Hello\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 8})
+
+	view := model.render()
+
+	for _, want := range []string{
+		"48;5;238", // focused sidebar background
+		"48;5;232", // blurred viewport background
+		"38;5;39",  // divider accent
+		"48;5;236", // status background
+		"README.md",
+		"|",
+		"Select a Markdown file",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("rendered shell missing %q in %q", want, view)
+		}
+	}
+}
+
+func TestModelRenderUpdatesFocusedPaneAndSelectedTreeRowStyling(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+		"b.md": "# B\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 90, Height: 8})
+
+	sidebarFocused := model.render()
+	if !strings.Contains(sidebarFocused, "48;5;238") {
+		t.Fatalf("sidebar-focused render missing focused sidebar style: %q", sidebarFocused)
+	}
+	if !strings.Contains(sidebarFocused, "48;5;240") ||
+		!strings.Contains(sidebarFocused, "38;5;229") ||
+		!strings.Contains(sidebarFocused, "\x1b[1;") {
+		t.Fatalf("render missing selected tree row style: %q", sidebarFocused)
+	}
+
+	model = updateModel(t, model, key(tea.KeyTab, "", 0))
+	viewportFocused := model.render()
+	if !strings.Contains(viewportFocused, "48;5;233") {
+		t.Fatalf("viewport-focused render missing focused viewport style: %q", viewportFocused)
+	}
+	if viewportFocused == sidebarFocused {
+		t.Fatal("render output did not change when focus moved to viewport")
+	}
+}
+
+func TestModelRenderShowsDividerDragState(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+
+	model = updateModel(t, model, tea.MouseClickMsg{X: model.Layout.DividerX, Y: 0, Button: tea.MouseLeft})
+
+	if !model.Layout.DraggingDivider {
+		t.Fatal("DraggingDivider = false, want active divider drag")
+	}
+	if view := model.render(); !strings.Contains(view, "#") {
+		t.Fatalf("dragging divider render = %q, want drag marker", view)
+	}
+}
+
+func TestModelRendersClickableLinksWithoutKeyboardLinkFocus(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"root.md":  "[Guide](guide.md)\n",
+		"guide.md": "# Guide\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 90, Height: 8})
+	root, _ := model.documentByRelPath("root.md")
+	model.openDocument(root, false)
+	model.Focus = FocusViewport
+
+	linkLine := model.Viewport.View()
+	if !strings.Contains(xansi.Strip(linkLine), "Guide") || !strings.Contains(linkLine, "\x1b[") {
+		t.Fatalf("rendered link line = %q, want visible styled link text", linkLine)
+	}
+	if got := len(model.Viewport.LinkReferences()); got != 1 {
+		t.Fatalf("LinkReferences length = %d, want one mouse hit region", got)
+	}
+
+	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
+	if model.Current.RelPath != "root.md" {
+		t.Fatalf("after Enter in viewport Current = %q, want root.md because links are mouse-only", model.Current.RelPath)
+	}
+}
+
+func TestModelWideViewportCapsMarkdownContentWithPadding(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"wide.md": strings.Repeat("word ", 80),
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 180, Height: 12})
+	wide, _ := model.documentByRelPath("wide.md")
+	model.openDocument(wide, false)
+
+	if model.Layout.MarkdownContentWidth != layout.MarkdownContentWidthCap {
+		t.Fatalf("MarkdownContentWidth = %d, want %d", model.Layout.MarkdownContentWidth, layout.MarkdownContentWidthCap)
+	}
+	if model.Layout.MarkdownLeftPadding != layout.WideViewportLeftPadding {
+		t.Fatalf("MarkdownLeftPadding = %d, want %d", model.Layout.MarkdownLeftPadding, layout.WideViewportLeftPadding)
+	}
+	for _, line := range strings.Split(model.Viewport.View(), "\n") {
+		stripped := xansi.Strip(line)
+		if strings.TrimSpace(stripped) == "" {
+			continue
+		}
+		if !strings.HasPrefix(stripped, strings.Repeat(" ", layout.WideViewportLeftPadding)) {
+			t.Fatalf("rendered line = %q, want six-column left padding", stripped)
+		}
+		maxWidth := layout.MarkdownContentWidthCap + layout.WideViewportLeftPadding
+		if width := xansi.StringWidth(line); width > maxWidth {
+			t.Fatalf("rendered line width = %d, want <= content cap plus padding: %q", width, line)
+		}
+	}
+}
+
+func TestModelNarrowTerminalRenderIsStableAndNonOverlapping(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"README.md": "# Hello\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 5, Height: 4})
+
+	total := model.Layout.SidebarWidth + model.Layout.DividerWidth + model.Layout.ViewportWidth
+	if total > model.Layout.TerminalWidth {
+		t.Fatalf("layout total = %d, terminal width = %d", total, model.Layout.TerminalWidth)
+	}
+	view := model.render()
+	for _, line := range strings.Split(view, "\n") {
+		if width := xansi.StringWidth(line); width > 5 {
+			t.Fatalf("narrow render line width = %d, want <= 5: %q", width, line)
+		}
 	}
 }
 
@@ -179,9 +318,38 @@ func TestModelResizesWithKeyboardMouseAndTerminal(t *testing.T) {
 	}
 }
 
+func TestModelPersistsSidebarWidthOnResize(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := scanner.Scan(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := config.NewStore(t.TempDir())
+	model := NewModel(result, config.WorkspacePreferences{}, store)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 10})
+
+	model = updateModel(t, model, key(tea.KeyRight, "", tea.ModShift))
+
+	preferences, issue := store.Load(result.Workspace)
+	if issue != nil {
+		t.Fatalf("Load() issue = %v, want nil", issue)
+	}
+	if preferences.SidebarWidth != model.Layout.PreferredSidebarWidth {
+		t.Fatalf("persisted SidebarWidth = %d, want %d", preferences.SidebarWidth, model.Layout.PreferredSidebarWidth)
+	}
+	restored := NewModel(result, preferences, store)
+	restored = updateModel(t, restored, tea.WindowSizeMsg{Width: 100, Height: 10})
+	if restored.Layout.SidebarWidth != model.Layout.SidebarWidth {
+		t.Fatalf("restored SidebarWidth = %d, want %d", restored.Layout.SidebarWidth, model.Layout.SidebarWidth)
+	}
+}
+
 func TestModelMouseLinksNavigateStatusAndChooser(t *testing.T) {
 	model := testModel(t, map[string]string{
-		"root.md":   "[Guide](guide.md)\n[Missing](missing.md)\n[Web](https://example.com)\n[[note]]\n",
+		"root.md":   "[Guide](guide.md)\n[Missing](missing.md)\n[Web](https://example.com)\n[Outside](../outside.md)\n[[note]]\n",
 		"guide.md":  "# Guide\n",
 		"a/note.md": "# A\n",
 		"b/note.md": "# B\n",
@@ -211,6 +379,14 @@ func TestModelMouseLinksNavigateStatusAndChooser(t *testing.T) {
 	}
 
 	model = clickViewport(t, model, 1, 3)
+	if model.Current.RelPath != "root.md" {
+		t.Fatalf("after outside-workspace click Current = %q, want root.md", model.Current.RelPath)
+	}
+	if !strings.Contains(model.Status.Text, "outside workspace") {
+		t.Fatalf("Status = %q, want outside-workspace message", model.Status.Text)
+	}
+
+	model = clickViewport(t, model, 1, 4)
 	if !model.Chooser.Open {
 		t.Fatal("Chooser.Open = false, want ambiguous wiki chooser")
 	}

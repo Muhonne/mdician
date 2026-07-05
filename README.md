@@ -20,10 +20,10 @@ manager.
 
 ## Project Status
 
-This repository has an initialized Go module, a buildable `mdician` command
-entrypoint, baseline dependencies, and an automated test scaffold. The full
-terminal UI and product behavior are planned in later implementation steps
-under `tasks/0001-terminal-markdown-browser/`.
+This repository contains the Go command, Bubble Tea terminal UI, workspace
+scanner, Markdown renderer, link navigation, external-editor flow,
+per-workspace layout persistence, and automated verification for the documented
+terminal Markdown browser behavior.
 
 ## Start The App
 
@@ -35,10 +35,7 @@ The workspace argument is required. The app will treat that directory as the
 boundary for Markdown scanning, document loading, link resolution, and
 per-workspace layout preferences.
 
-The current scaffold validates that argument and prints a controlled
-"terminal UI not implemented yet" status instead of entering the full TUI.
-
-Planned full-app startup behavior:
+Startup behavior:
 
 - Scan only `.md` and `.markdown` files.
 - Ignore heavy or irrelevant directories including `.git`, `node_modules`,
@@ -59,6 +56,12 @@ The implementation should target Go with the latest available Charmbracelet v2
 package APIs where applicable. Bubble Tea is expected to own the TUI event
 loop, Lip Gloss and related Charmbracelet components may handle layout and
 styling, and Glamour should render Markdown.
+
+## Run From Source
+
+Run the command directly from the repository root during development:
+
+`go run ./cmd/mdician <workspace-directory>`
 
 ## Run Automated Tests
 
