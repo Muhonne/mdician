@@ -20,13 +20,14 @@ manager.
 
 ## Project Status
 
-This repository is currently at the documentation-baseline stage. The Go
-module, command entrypoint, terminal UI, and automated tests are planned in
-later implementation steps under `tasks/0001-terminal-markdown-browser/`.
+This repository has an initialized Go module, a buildable `mdician` command
+entrypoint, baseline dependencies, and an automated test scaffold. The full
+terminal UI and product behavior are planned in later implementation steps
+under `tasks/0001-terminal-markdown-browser/`.
 
 ## Start The App
 
-Once implemented, start `mdician` by passing the workspace directory to browse:
+Start `mdician` by passing the workspace directory to browse:
 
 `mdician <workspace-directory>`
 
@@ -34,7 +35,10 @@ The workspace argument is required. The app will treat that directory as the
 boundary for Markdown scanning, document loading, link resolution, and
 per-workspace layout preferences.
 
-Expected startup behavior:
+The current scaffold validates that argument and prints a controlled
+"terminal UI not implemented yet" status instead of entering the full TUI.
+
+Planned full-app startup behavior:
 
 - Scan only `.md` and `.markdown` files.
 - Ignore heavy or irrelevant directories including `.git`, `node_modules`,
@@ -47,8 +51,7 @@ Expected startup behavior:
 
 ## Build The App
 
-Once the Go project is initialized, build from the repository root with the Go
-toolchain:
+Build from the repository root with the Go toolchain:
 
 `go build ./cmd/mdician`
 
@@ -59,7 +62,7 @@ styling, and Glamour should render Markdown.
 
 ## Run Automated Tests
 
-Once tests exist, run the automated test suite from the repository root:
+Run the automated test suite from the repository root:
 
 `go test ./...`
 
