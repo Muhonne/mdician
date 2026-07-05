@@ -132,9 +132,7 @@ func TestModelRendersClickableLinksWithoutKeyboardLinkFocus(t *testing.T) {
 	}
 
 	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
-	if model.Current.RelPath != "root.md" {
-		t.Fatalf("after Enter in viewport Current = %q, want root.md because links are mouse-only", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "root.md")
 }
 
 func TestModelWideViewportCapsMarkdownContentWithPadding(t *testing.T) {
@@ -237,9 +235,7 @@ func TestModelRoutesSidebarKeysAndEnterLoadsDocument(t *testing.T) {
 	}
 	model = updateModel(t, model, key(tea.KeyUp, "", 0))
 	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("Current = %q, want a.md", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "a.md")
 }
 
 func TestModelRoutesSidebarCollapseExpandKeys(t *testing.T) {
@@ -359,41 +355,25 @@ func TestModelMouseLinksNavigateStatusAndChooser(t *testing.T) {
 	model.openDocument(root, false)
 
 	model = clickViewport(t, model, 1, 0)
-	if model.Current.RelPath != "guide.md" {
-		t.Fatalf("after Guide click Current = %q, want guide.md", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "guide.md")
 	model.navigateBack()
 	model = clickViewport(t, model, 1, 1)
-	if model.Current.RelPath != "root.md" {
-		t.Fatalf("after broken click Current = %q, want root.md", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "Broken link") {
-		t.Fatalf("Status = %q, want broken link message", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "root.md")
+	assertStatusContains(t, model, "Broken link")
 	model = clickViewport(t, model, 1, 2)
-	if model.Current.RelPath != "root.md" {
-		t.Fatalf("after unsupported click Current = %q, want root.md", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "Unsupported link") {
-		t.Fatalf("Status = %q, want unsupported link message", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "root.md")
+	assertStatusContains(t, model, "Unsupported link")
 
 	model = clickViewport(t, model, 1, 3)
-	if model.Current.RelPath != "root.md" {
-		t.Fatalf("after outside-workspace click Current = %q, want root.md", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "outside workspace") {
-		t.Fatalf("Status = %q, want outside-workspace message", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "root.md")
+	assertStatusContains(t, model, "outside workspace")
 
 	model = clickViewport(t, model, 1, 4)
 	if !model.Chooser.Open {
 		t.Fatal("Chooser.Open = false, want ambiguous wiki chooser")
 	}
 	model = updateModel(t, model, printable("2"))
-	if model.Current.RelPath != "b/note.md" {
-		t.Fatalf("after chooser Current = %q, want b/note.md", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "b/note.md")
 }
 
 func TestModelBackspaceNavigatesHistory(t *testing.T) {
@@ -408,9 +388,7 @@ func TestModelBackspaceNavigatesHistory(t *testing.T) {
 	model.openDocument(b, true)
 
 	model = updateModel(t, model, key(tea.KeyBackspace, "", 0))
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("after Backspace Current = %q, want a.md", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "a.md")
 }
 
 func TestModelNonFatalReadErrorsBecomeStatus(t *testing.T) {
@@ -427,15 +405,11 @@ func TestModelNonFatalReadErrorsBecomeStatus(t *testing.T) {
 	}
 
 	model.openDocument(b, true)
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("Current = %q, want a.md after failed open", model.Current.RelPath)
-	}
+	assertCurrentDocument(t, model, "a.md")
 	if model.History.Len() != 0 {
 		t.Fatalf("History.Len = %d, want 0 after failed open", model.History.Len())
 	}
-	if !strings.Contains(model.Status.Text, "Open b.md") {
-		t.Fatalf("Status = %q, want read error", model.Status.Text)
-	}
+	assertStatusContains(t, model, "Open b.md")
 }
 
 func TestModelResizeReloadErrorsBecomeStatus(t *testing.T) {
@@ -451,12 +425,8 @@ func TestModelResizeReloadErrorsBecomeStatus(t *testing.T) {
 
 	model = updateModel(t, model, key(tea.KeyRight, "", tea.ModShift))
 
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("Current = %q, want a.md after failed reload", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "Reload a.md") {
-		t.Fatalf("Status = %q, want reload error", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "a.md")
+	assertStatusContains(t, model, "Reload a.md")
 }
 
 func TestModelEditWithoutActiveDocumentSetsStatus(t *testing.T) {
@@ -470,9 +440,7 @@ func TestModelEditWithoutActiveDocumentSetsStatus(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("edit command = non-nil, want nil without active document")
 	}
-	if !strings.Contains(updated.Status.Text, "No active Markdown file") {
-		t.Fatalf("Status = %q, want missing active document feedback", updated.Status.Text)
-	}
+	assertStatusContains(t, updated, "No active Markdown file")
 }
 
 func TestModelEditStartsExternalEditorCommand(t *testing.T) {
@@ -556,12 +524,9 @@ func TestModelEditProcessFailureKeepsRunningAndReportsStatus(t *testing.T) {
 	model, cmd := updateModelWithCmd(t, model, printable("e"))
 	model = updateModel(t, model, cmd())
 
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("Current = %q, want a.md", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "Editor a.md") || !strings.Contains(model.Status.Text, "launch failed") {
-		t.Fatalf("Status = %q, want editor failure", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "a.md")
+	assertStatusContains(t, model, "Editor a.md")
+	assertStatusContains(t, model, "launch failed")
 }
 
 func TestModelEditReloadFailureKeepsRunningAndReportsStatus(t *testing.T) {
@@ -584,12 +549,8 @@ func TestModelEditReloadFailureKeepsRunningAndReportsStatus(t *testing.T) {
 	model, cmd := updateModelWithCmd(t, model, printable("e"))
 	model = updateModel(t, model, cmd())
 
-	if model.Current.RelPath != "a.md" {
-		t.Fatalf("Current = %q, want a.md after failed reload", model.Current.RelPath)
-	}
-	if !strings.Contains(model.Status.Text, "Reload a.md") {
-		t.Fatalf("Status = %q, want reload error", model.Status.Text)
-	}
+	assertCurrentDocument(t, model, "a.md")
+	assertStatusContains(t, model, "Reload a.md")
 }
 
 func TestModelQuitKeysReturnQuitCommand(t *testing.T) {
@@ -645,6 +606,20 @@ func stubExecProcess(t *testing.T, stub func(*exec.Cmd, tea.ExecCallback) tea.Cm
 	execProcess = stub
 	return func() {
 		execProcess = previous
+	}
+}
+
+func assertCurrentDocument(t *testing.T, model Model, relPath string) {
+	t.Helper()
+	if model.Current.RelPath != relPath {
+		t.Fatalf("Current = %q, want %q", model.Current.RelPath, relPath)
+	}
+}
+
+func assertStatusContains(t *testing.T, model Model, substring string) {
+	t.Helper()
+	if !strings.Contains(model.Status.Text, substring) {
+		t.Fatalf("Status = %q, want substring %q", model.Status.Text, substring)
 	}
 }
 

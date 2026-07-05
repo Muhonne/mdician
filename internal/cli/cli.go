@@ -56,10 +56,7 @@ func Main(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func parseWorkspace(args []string) (string, error) {
-	if len(args) != 1 {
-		return "", fmt.Errorf("workspace directory argument required")
-	}
-	if args[0] == "" {
+	if len(args) != 1 || args[0] == "" {
 		return "", fmt.Errorf("workspace directory argument required")
 	}
 	return args[0], nil

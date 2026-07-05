@@ -123,15 +123,15 @@ func TestViewportLinkHitTestingAccountsForScroll(t *testing.T) {
 	}
 }
 
-func TestViewportClickActivatesLinksButEnterDoesNot(t *testing.T) {
+func TestViewportHitTestsLinksButEnterDoesNot(t *testing.T) {
 	viewport := NewViewport(20, 4)
 	viewport.SetLinkReferences([]links.Reference{
 		{Target: "guide.md", Text: "Guide", Line: 0, StartColumn: 2, EndColumn: 7},
 	})
 
-	ref, ok := viewport.ActivateLinkAt(3, 0)
+	ref, ok := viewport.HitTestLink(3, 0)
 	if !ok || ref.Target != "guide.md" {
-		t.Fatalf("ActivateLinkAt(3, 0) = %#v, %v; want guide.md", ref, ok)
+		t.Fatalf("HitTestLink(3, 0) = %#v, %v; want guide.md", ref, ok)
 	}
 	if viewport.HandleKey(ViewportKeyEnter) {
 		t.Fatal("HandleKey(enter) = true, want false for mouse-only links")

@@ -83,12 +83,12 @@ func (s Store) Load(workspace string) (WorkspacePreferences, *Issue) {
 		if errors.Is(err, os.ErrNotExist) {
 			return WorkspacePreferences{}, nil
 		}
-		return WorkspacePreferences{}, storageIssue("load preferences", path, err)
+		return WorkspacePreferences{}, newStorageIssue("load preferences", path, err)
 	}
 
 	var file preferencesFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return WorkspacePreferences{}, storageIssue("load preferences", path, err)
+		return WorkspacePreferences{}, newStorageIssue("load preferences", path, err)
 	}
 	return file.Preferences, nil
 }
@@ -104,7 +104,7 @@ func (s Store) Save(workspace string, preferences WorkspacePreferences) *Issue {
 		return issue
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return storageIssue("save preferences", filepath.Dir(path), err)
+		return newStorageIssue("save preferences", filepath.Dir(path), err)
 	}
 
 	canonicalWorkspace, issue := canonicalWorkspace(workspace)
@@ -117,11 +117,11 @@ func (s Store) Save(workspace string, preferences WorkspacePreferences) *Issue {
 	}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
-		return storageIssue("save preferences", path, err)
+		return newStorageIssue("save preferences", path, err)
 	}
 	data = append(data, '\n')
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return storageIssue("save preferences", path, err)
+		return newStorageIssue("save preferences", path, err)
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func (s Store) PreferencesPath(workspace string) (string, *Issue) {
 	}
 	if s.rootDir == "" {
 		err := errors.New("config root is empty")
-		return "", storageIssue("locate preferences", "", err)
+		return "", newStorageIssue("locate preferences", "", err)
 	}
 	canonicalWorkspace, issue := canonicalWorkspace(workspace)
 	if issue != nil {
@@ -152,20 +152,20 @@ type preferencesFile struct {
 func canonicalWorkspace(workspace string) (string, *Issue) {
 	if workspace == "" {
 		err := errors.New("workspace path is required")
-		return "", storageIssue("resolve workspace", workspace, err)
+		return "", newStorageIssue("resolve workspace", workspace, err)
 	}
 	abs, err := filepath.Abs(workspace)
 	if err != nil {
-		return "", storageIssue("resolve workspace", workspace, err)
+		return "", newStorageIssue("resolve workspace", workspace, err)
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return "", storageIssue("resolve workspace", workspace, err)
+		return "", newStorageIssue("resolve workspace", workspace, err)
 	}
 	return filepath.Clean(resolved), nil
 }
 
-func storageIssue(operation, path string, err error) *Issue {
+func newStorageIssue(operation, path string, err error) *Issue {
 	return &Issue{
 		Operation: operation,
 		Path:      path,

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"mdician/internal/layout"
 	"mdician/internal/scanner"
 )
 
@@ -28,14 +29,6 @@ const (
 	TreeKeyJ     TreeKey = "j"
 	TreeKeyK     TreeKey = "k"
 )
-
-// TreeArea describes the sidebar row area in terminal cell coordinates.
-type TreeArea struct {
-	X      int
-	Y      int
-	Width  int
-	Height int
-}
 
 // TreeRow is a visible sidebar row snapshot.
 type TreeRow struct {
@@ -80,6 +73,12 @@ type treeNode struct {
 	children []*treeNode
 }
 
+type treeBuilder struct {
+	tree        *Tree
+	directories map[string]*treeNode
+	files       map[string]struct{}
+}
+
 // NewTree builds a Markdown tree from a scanner result.
 func NewTree(result scanner.Result) Tree {
 	tree := Tree{
@@ -87,52 +86,80 @@ func NewTree(result scanner.Result) Tree {
 		selected: -1,
 	}
 
-	directories := make(map[string]*treeNode)
-	files := make(map[string]struct{})
+	builder := newTreeBuilder(&tree)
 	for _, document := range result.Documents {
-		if !markdownRelPath(document.RelPath) {
-			continue
-		}
-		parts := documentParts(document)
-		if len(parts) == 0 {
-			continue
-		}
-
-		parentChildren := &tree.roots
-		for i := 0; i < len(parts)-1; i++ {
-			relPath := strings.Join(parts[:i+1], "/")
-			directory, ok := directories[relPath]
-			if !ok {
-				directory = &treeNode{
-					name:    parts[i],
-					relPath: relPath,
-					kind:    TreeDirectory,
-				}
-				directories[relPath] = directory
-				*parentChildren = append(*parentChildren, directory)
-			}
-			parentChildren = &directory.children
-		}
-
-		if _, exists := files[document.RelPath]; exists {
-			continue
-		}
-		files[document.RelPath] = struct{}{}
-		*parentChildren = append(*parentChildren, &treeNode{
-			name:     parts[len(parts)-1],
-			relPath:  document.RelPath,
-			kind:     TreeFile,
-			document: document,
-		})
+		builder.addDocument(document)
 	}
 
 	sortTreeNodes(tree.roots)
-	for relPath := range directories {
-		tree.expanded[relPath] = true
-	}
+	builder.expandDirectories()
 	tree.ensureSelection()
 
 	return tree
+}
+
+func newTreeBuilder(tree *Tree) treeBuilder {
+	return treeBuilder{
+		tree:        tree,
+		directories: make(map[string]*treeNode),
+		files:       make(map[string]struct{}),
+	}
+}
+
+func (b *treeBuilder) addDocument(document scanner.Document) {
+	if !markdownRelPath(document.RelPath) {
+		return
+	}
+	parts := documentParts(document)
+	if len(parts) == 0 || !b.registerFile(document.RelPath) {
+		return
+	}
+
+	parentChildren := b.ensureParentDirectories(parts)
+	*parentChildren = append(*parentChildren, &treeNode{
+		name:     parts[len(parts)-1],
+		relPath:  document.RelPath,
+		kind:     TreeFile,
+		document: document,
+	})
+}
+
+func (b *treeBuilder) ensureParentDirectories(parts []string) *[]*treeNode {
+	children := &b.tree.roots
+	for i := 0; i < len(parts)-1; i++ {
+		relPath := strings.Join(parts[:i+1], "/")
+		directory := b.ensureDirectory(children, parts[i], relPath)
+		children = &directory.children
+	}
+	return children
+}
+
+func (b *treeBuilder) ensureDirectory(siblings *[]*treeNode, name, relPath string) *treeNode {
+	if directory, ok := b.directories[relPath]; ok {
+		return directory
+	}
+	directory := &treeNode{
+		name:    name,
+		relPath: relPath,
+		kind:    TreeDirectory,
+	}
+	b.directories[relPath] = directory
+	*siblings = append(*siblings, directory)
+	return directory
+}
+
+func (b *treeBuilder) registerFile(relPath string) bool {
+	if _, exists := b.files[relPath]; exists {
+		return false
+	}
+	b.files[relPath] = struct{}{}
+	return true
+}
+
+func (b *treeBuilder) expandDirectories() {
+	for relPath := range b.directories {
+		b.tree.expanded[relPath] = true
+	}
 }
 
 // VisibleRows returns the rows visible under the current expand/collapse state.
@@ -202,8 +229,8 @@ func (t *Tree) HandleKey(key TreeKey) TreeEvent {
 }
 
 // HitTest maps a terminal cell coordinate to a visible sidebar row.
-func (t *Tree) HitTest(x, y int, area TreeArea) (TreeHit, bool) {
-	if !area.contains(x, y) {
+func (t *Tree) HitTest(x, y int, area layout.Area) (TreeHit, bool) {
+	if !area.Contains(x, y) {
 		return TreeHit{}, false
 	}
 	rowIndex := y - area.Y
@@ -215,8 +242,8 @@ func (t *Tree) HitTest(x, y int, area TreeArea) (TreeHit, bool) {
 }
 
 // SelectMouse selects a row by mouse coordinate and reports file activation.
-func (t *Tree) SelectMouse(x, y int, area TreeArea) TreeEvent {
-	event := TreeEvent{FocusSidebar: area.contains(x, y)}
+func (t *Tree) SelectMouse(x, y int, area layout.Area) TreeEvent {
+	event := TreeEvent{FocusSidebar: area.Contains(x, y)}
 	hit, ok := t.HitTest(x, y, area)
 	if !ok {
 		return event
@@ -298,15 +325,6 @@ func (t *Tree) ensureSelection() {
 	if t.selected >= len(rows) {
 		t.selected = len(rows) - 1
 	}
-}
-
-func (area TreeArea) contains(x, y int) bool {
-	return area.Width > 0 &&
-		area.Height > 0 &&
-		x >= area.X &&
-		x < area.X+area.Width &&
-		y >= area.Y &&
-		y < area.Y+area.Height
 }
 
 func documentParts(document scanner.Document) []string {

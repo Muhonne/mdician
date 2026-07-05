@@ -112,10 +112,3 @@ func addLeftPadding(content string, leftPadding int) string {
 	}
 	return strings.Join(lines, "\n")
 }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

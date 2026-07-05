@@ -121,11 +121,6 @@ func (v Viewport) HitTestLink(x, y int) (links.Reference, bool) {
 	return links.Reference{}, false
 }
 
-// ActivateLinkAt activates a document link by mouse position only.
-func (v Viewport) ActivateLinkAt(x, y int) (links.Reference, bool) {
-	return v.HitTestLink(x, y)
-}
-
 // View returns the visible rendered content.
 func (v Viewport) View() string {
 	return strings.Join(v.VisibleLines(), "\n")
@@ -213,18 +208,4 @@ func clamp(value, low, high int) int {
 		return high
 	}
 	return value
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

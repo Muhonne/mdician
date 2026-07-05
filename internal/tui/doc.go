@@ -180,7 +180,7 @@ func (m *Model) handleMouseClick(mouse tea.Mouse) {
 			return
 		}
 		area := m.contentViewportArea()
-		ref, ok := m.Viewport.ActivateLinkAt(mouse.X-area.X, mouse.Y-area.Y)
+		ref, ok := m.Viewport.HitTestLink(mouse.X-area.X, mouse.Y-area.Y)
 		if ok {
 			m.resolveReference(ref)
 		}
@@ -478,9 +478,8 @@ func (m Model) renderStatus() string {
 		Render(text)
 }
 
-func (m Model) treeArea() TreeArea {
-	area := m.Layout.SidebarArea()
-	return TreeArea{X: area.X, Y: area.Y, Width: area.Width, Height: area.Height}
+func (m Model) treeArea() layout.Area {
+	return m.Layout.SidebarArea()
 }
 
 func (m Model) contentViewportArea() layout.Area {

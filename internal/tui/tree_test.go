@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"mdician/internal/layout"
 	"mdician/internal/scanner"
 )
 
@@ -54,7 +55,7 @@ func TestTreeEmptyStateIsStable(t *testing.T) {
 		t.Fatalf("HandleKey(enter) = %#v, want no activation", event)
 	}
 
-	event := tree.SelectMouse(0, 0, TreeArea{Width: 20, Height: 10})
+	event := tree.SelectMouse(0, 0, layout.Area{Width: 20, Height: 10})
 	if !event.FocusSidebar {
 		t.Fatal("SelectMouse() FocusSidebar = false, want true for sidebar click")
 	}
@@ -169,7 +170,7 @@ func TestTreeMouseHitTestingAndSelection(t *testing.T) {
 		document("docs/guide.md"),
 		document("README.md"),
 	}})
-	area := TreeArea{X: 10, Y: 5, Width: 30, Height: 10}
+	area := layout.Area{X: 10, Y: 5, Width: 30, Height: 10}
 
 	hit, ok := tree.HitTest(12, 6, area)
 	if !ok {
@@ -181,7 +182,7 @@ func TestTreeMouseHitTestingAndSelection(t *testing.T) {
 	if _, ok := tree.HitTest(9, 6, area); ok {
 		t.Fatal("HitTest() outside x ok = true, want false")
 	}
-	if _, ok := tree.HitTest(12, 9, TreeArea{X: 10, Y: 5, Width: 30, Height: 2}); ok {
+	if _, ok := tree.HitTest(12, 9, layout.Area{X: 10, Y: 5, Width: 30, Height: 2}); ok {
 		t.Fatal("HitTest() outside row area ok = true, want false")
 	}
 
