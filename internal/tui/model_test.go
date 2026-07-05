@@ -407,6 +407,93 @@ func TestModelRoutesSidebarMouseWheel(t *testing.T) {
 	}
 }
 
+func TestModelQuickOpenSearchOpensFiltersAndLoadsFile(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"README.md":                         "# Root\n",
+		"docs/architecture.md":              "# Architecture\n",
+		"tasks/user-flows.md":               "# User flows\n",
+		"tasks/implementation-checklist.md": "# Checklist\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 10})
+
+	model = updateModel(t, model, printable("O"))
+	if !model.Search.Open {
+		t.Fatal("Search.Open = false, want quick-open visible")
+	}
+	if model.Focus != FocusViewport {
+		t.Fatalf("after quick-open Focus = %v, want viewport", model.Focus)
+	}
+	if view := xansi.Strip(model.renderViewport(model.Layout.ViewportHeight)); !strings.Contains(view, "Open file:") {
+		t.Fatalf("quick-open viewport = %q, want prompt", view)
+	}
+
+	for _, text := range []string{"a", "r", "c", "h"} {
+		model = updateModel(t, model, printable(text))
+	}
+	if model.Search.Query != "arch" {
+		t.Fatalf("Search.Query = %q, want arch", model.Search.Query)
+	}
+	if got := relPathsFromDocuments(model.Search.Matches); len(got) == 0 || got[0] != "docs/architecture.md" {
+		t.Fatalf("Search.Matches = %#v, want architecture first", got)
+	}
+
+	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
+	if model.Search.Open {
+		t.Fatal("Search.Open = true after Enter, want closed")
+	}
+	assertCurrentDocument(t, model, "docs/architecture.md")
+}
+
+func TestModelQuickOpenSearchHandlesNavigationEscapeAndQInput(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"alpha.md": "# Alpha\n",
+		"query.md": "# Query\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+
+	model = updateModel(t, model, printable("O"))
+	model, cmd := updateModelWithCmd(t, model, printable("q"))
+	if cmd != nil {
+		t.Fatalf("typing q in quick-open returned cmd %#v, want nil", cmd)
+	}
+	if model.Search.Query != "q" {
+		t.Fatalf("Search.Query = %q, want q", model.Search.Query)
+	}
+
+	model = updateModel(t, model, key(tea.KeyBackspace, "", 0))
+	if model.Search.Query != "" {
+		t.Fatalf("after Backspace Search.Query = %q, want empty", model.Search.Query)
+	}
+	model = updateModel(t, model, key(tea.KeyDown, "", 0))
+	if model.Search.Selected != 1 {
+		t.Fatalf("after Down Search.Selected = %d, want 1", model.Search.Selected)
+	}
+	model = updateModel(t, model, key(tea.KeyUp, "", 0))
+	if model.Search.Selected != 0 {
+		t.Fatalf("after Up Search.Selected = %d, want 0", model.Search.Selected)
+	}
+	model = updateModel(t, model, key(tea.KeyEscape, "", 0))
+	if model.Search.Open {
+		t.Fatal("Search.Open = true after Escape, want closed")
+	}
+}
+
+func TestModelQuickOpenSearchMouseSelection(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"alpha.md": "# Alpha\n",
+		"beta.md":  "# Beta\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+	model = updateModel(t, model, printable("O"))
+
+	model = updateModel(t, model, tea.MouseClickMsg{X: model.Layout.ViewportX + 1, Y: 1, Button: tea.MouseLeft})
+
+	if model.Search.Open {
+		t.Fatal("Search.Open = true after mouse selection, want closed")
+	}
+	assertCurrentDocument(t, model, "alpha.md")
+}
+
 func TestModelResizesWithKeyboardMouseAndTerminal(t *testing.T) {
 	model := testModel(t, map[string]string{"README.md": "# Hello\n"}, 30)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 20})

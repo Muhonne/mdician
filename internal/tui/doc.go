@@ -40,6 +40,7 @@ type Model struct {
 	Current  scanner.Document
 	Resolver links.Resolver
 	Chooser  links.Chooser
+	Search   FileSearch
 	History  history.Stack
 	Status   status.Message
 
@@ -63,6 +64,7 @@ func NewModel(result scanner.Result, preferences config.WorkspacePreferences, st
 		Focus:     FocusSidebar,
 		Workspace: result.Workspace,
 		Resolver:  links.NewResolver(result),
+		Search:    NewFileSearch(result.Documents),
 		renderer:  markdown.NewRenderer(),
 		store:     store,
 		result:    result,
@@ -116,9 +118,23 @@ func (m Model) View() tea.View {
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.Search.Open {
+		if normalizedGlobalKey(msg) == "force-quit" {
+			return tea.Quit
+		}
+		m.handleSearchKey(msg)
+		return nil
+	}
+
 	switch normalizedGlobalKey(msg) {
+	case "force-quit":
+		return tea.Quit
 	case "quit":
 		return tea.Quit
+	case "search":
+		m.Search.OpenSearch()
+		m.Focus = FocusViewport
+		return nil
 	case "tab":
 		m.toggleFocus()
 		return nil
@@ -185,6 +201,10 @@ func (m *Model) handleMouseClick(mouse tea.Mouse) {
 
 	if m.inViewport(mouse.X, mouse.Y) {
 		m.Focus = FocusViewport
+		if m.Search.Open {
+			m.handleSearchClick(mouse.X, mouse.Y)
+			return
+		}
 		if m.Chooser.Open {
 			m.handleChooserClick(mouse.X, mouse.Y)
 			return
@@ -291,6 +311,43 @@ func (m *Model) handleChooserClick(x, y int) {
 	if document, ok := m.Chooser.Choose(row); ok {
 		m.Chooser.Cancel()
 		m.openDocument(document, true)
+	}
+}
+
+func (m *Model) handleSearchKey(msg tea.KeyPressMsg) {
+	switch msg.String() {
+	case "esc":
+		m.Search.Close()
+	case "enter":
+		if document, ok := m.Search.Choose(); ok {
+			m.Search.Close()
+			m.openDocument(document, true)
+			m.Focus = FocusViewport
+		}
+	case "up", "ctrl+p":
+		m.Search.Move(-1)
+	case "down", "ctrl+n":
+		m.Search.Move(1)
+	case "backspace":
+		m.Search.Backspace()
+	default:
+		if text := msg.Key().Text; text != "" {
+			m.Search.Insert(text)
+		}
+	}
+}
+
+func (m *Model) handleSearchClick(x, y int) {
+	area := m.contentViewportArea()
+	index := y - area.Y - 1
+	if index < 0 || index >= len(m.Search.Matches) {
+		return
+	}
+	m.Search.Selected = index
+	if document, ok := m.Search.Choose(); ok {
+		m.Search.Close()
+		m.openDocument(document, true)
+		m.Focus = FocusViewport
 	}
 }
 
@@ -487,6 +544,13 @@ func (m Model) renderDivider(height int) string {
 }
 
 func (m Model) renderViewport(height int) string {
+	if m.Search.Open {
+		return viewportStyle(true).
+			Width(m.Layout.ViewportWidth).
+			Height(height).
+			Render(m.renderSearch())
+	}
+
 	if m.Chooser.Open {
 		return viewportStyle(m.Focus == FocusViewport).
 			Width(m.Layout.ViewportWidth).
@@ -510,6 +574,22 @@ func (m Model) renderChooser() string {
 	lines := []string{"Choose destination:"}
 	for i, choice := range m.Chooser.Choices {
 		lines = append(lines, fmt.Sprintf("%d. %s", i+1, choice.RelPath))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) renderSearch() string {
+	lines := []string{fmt.Sprintf("Open file: %s", m.Search.Query)}
+	if len(m.Search.Matches) == 0 {
+		lines = append(lines, "No matching Markdown files")
+		return strings.Join(lines, "\n")
+	}
+	for i, document := range m.Search.Matches {
+		line := truncateLine(document.RelPath, m.Layout.ViewportWidth)
+		if i == m.Search.Selected {
+			line = selectedSearchRowStyle.Render(line)
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -543,8 +623,12 @@ func (m Model) inViewport(x, y int) bool {
 func normalizedGlobalKey(msg tea.KeyPressMsg) string {
 	key := msg.Key()
 	switch {
-	case msg.String() == "q" || msg.String() == "ctrl+c":
+	case msg.String() == "ctrl+c":
+		return "force-quit"
+	case msg.String() == "q":
 		return "quit"
+	case msg.String() == "O":
+		return "search"
 	case key.Code == tea.KeyTab:
 		return "tab"
 	case key.Code == tea.KeyBackspace:
@@ -616,6 +700,9 @@ var (
 	statusStyle = lipgloss.NewStyle().
 			Background(lipgloss.Color("236")).
 			Foreground(lipgloss.Color("250"))
+	selectedSearchRowStyle = lipgloss.NewStyle().
+				Background(lipgloss.Color("240")).
+				Bold(true)
 )
 
 func sidebarStyle(focused bool) lipgloss.Style {
