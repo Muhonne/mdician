@@ -147,7 +147,8 @@ func TestTreeKeyboardNavigationIsBounded(t *testing.T) {
 
 func TestTreeExpandCollapseKeys(t *testing.T) {
 	tree := NewTree(scanner.Result{Documents: []scanner.Document{
-		document("docs/api/index.md"),
+		document("docs/api/v1/index.md"),
+		document("docs/api/reference.md"),
 		document("docs/guide.md"),
 		document("README.md"),
 	}})
@@ -165,28 +166,86 @@ func TestTreeExpandCollapseKeys(t *testing.T) {
 		"docs/guide.md",
 		"README.md",
 	})
+	assertSelectedRelPath(t, tree, "docs")
 
-	tree.HandleKey(TreeKeyDown)
+	tree.HandleKey(TreeKeyRight)
+	assertSelectedRelPath(t, tree, "docs/api")
+
 	tree.HandleKey(TreeKeyRight)
 	assertRelPaths(t, tree.VisibleRows(), []string{
 		"docs",
 		"docs/api",
-		"docs/api/index.md",
+		"docs/api/v1",
+		"docs/api/reference.md",
 		"docs/guide.md",
+		"README.md",
+	})
+	assertSelectedRelPath(t, tree, "docs/api")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertRelPaths(t, tree.VisibleRows(), []string{
+		"docs",
+		"docs/api",
+		"docs/guide.md",
+		"README.md",
+	})
+	assertSelectedRelPath(t, tree, "docs/api")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertSelectedRelPath(t, tree, "docs")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertRelPaths(t, tree.VisibleRows(), []string{"docs", "README.md"})
+	assertSelectedRelPath(t, tree, "docs")
+}
+
+func TestTreeLeftSelectsParentFromFileAndWalksUpTree(t *testing.T) {
+	tree := NewTree(scanner.Result{Documents: []scanner.Document{
+		document("docs/api/v1/index.md"),
+		document("docs/api/reference.md"),
+		document("README.md"),
+	}})
+	tree.HandleKey(TreeKeyRight)
+	tree.HandleKey(TreeKeyRight)
+	tree.HandleKey(TreeKeyRight)
+	tree.HandleKey(TreeKeyRight)
+	assertSelectedRelPath(t, tree, "docs/api/v1")
+	tree.HandleKey(TreeKeyRight)
+	assertRelPaths(t, tree.VisibleRows(), []string{
+		"docs",
+		"docs/api",
+		"docs/api/v1",
+		"docs/api/v1/index.md",
+		"docs/api/reference.md",
 		"README.md",
 	})
 
 	tree.HandleKey(TreeKeyDown)
-	if row, ok := tree.SelectedRow(); !ok || row.Kind != TreeFile {
-		t.Fatalf("SelectedRow() = %#v, %v, want file row", row, ok)
-	}
-	before := relPaths(tree.VisibleRows())
+	assertSelectedRelPath(t, tree, "docs/api/v1/index.md")
+
 	tree.HandleKey(TreeKeyLeft)
-	tree.HandleKey(TreeKeyRight)
-	after := relPaths(tree.VisibleRows())
-	if !reflect.DeepEqual(after, before) {
-		t.Fatalf("file Left/Right changed rows: got %#v, want %#v", after, before)
-	}
+	assertSelectedRelPath(t, tree, "docs/api/v1")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertRelPaths(t, tree.VisibleRows(), []string{
+		"docs",
+		"docs/api",
+		"docs/api/v1",
+		"docs/api/reference.md",
+		"README.md",
+	})
+	assertSelectedRelPath(t, tree, "docs/api/v1")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertSelectedRelPath(t, tree, "docs/api")
+
+	tree.HandleKey(TreeKeyLeft)
+	assertRelPaths(t, tree.VisibleRows(), []string{
+		"docs",
+		"docs/api",
+		"README.md",
+	})
+	assertSelectedRelPath(t, tree, "docs/api")
 }
 
 func TestTreeEnterTogglesDirectoriesAndReportsFiles(t *testing.T) {
@@ -326,6 +385,17 @@ func assertRelPaths(t *testing.T, rows []TreeRow, want []string) {
 	got := relPaths(rows)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("row relpaths = %#v, want %#v", got, want)
+	}
+}
+
+func assertSelectedRelPath(t *testing.T, tree Tree, want string) {
+	t.Helper()
+	row, ok := tree.SelectedRow()
+	if !ok {
+		t.Fatalf("SelectedRow() ok = false, want %q", want)
+	}
+	if row.RelPath != want {
+		t.Fatalf("SelectedRow().RelPath = %q, want %q", row.RelPath, want)
 	}
 }
 

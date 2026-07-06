@@ -5,23 +5,28 @@ workspaces. It is intended for developers who want to read project
 documentation inside iTerm2, Terminal, or tmux without opening a browser,
 IDE, or GUI notes app.
 
+For product behavior and user-facing functionality, see `PRODUCT.md`. This
+README covers setup, build, run, test, and repository documentation details.
+
 The app is a compact two-pane terminal UI:
 
 - A left sidebar shows only Markdown files from the selected workspace.
 - A right viewport renders the selected Markdown document with Glamour.
-- Keyboard controls handle tree navigation, scrolling, history, editing, and
-  quitting.
+- Keyboard controls handle tree navigation, scrolling, history, editing,
+  workspace refresh, and quitting.
 - Mouse controls handle pane focus, sidebar selection, divider resizing, and
   document link activation.
+- Rendered documents show line numbers; clicking a line number copies
+  `path/from/workspace.md:line: text` to the clipboard and briefly highlights
+  the copied row.
 
-`mdician` is a reader with an external-editor escape hatch. It is not an
-inline Markdown editor, code browser, source indexer, or terminal window
-manager.
+`mdician` is a Markdown reader with a small inline editing mode for quick
+changes. It is not a code browser, source indexer, or terminal window manager.
 
 ## Project Status
 
 This repository contains the Go command, Bubble Tea terminal UI, workspace
-scanner, Markdown renderer, link navigation, external-editor flow,
+scanner, Markdown renderer, link navigation, inline editing,
 per-workspace layout persistence, and automated verification for the documented
 terminal Markdown browser behavior.
 
@@ -86,8 +91,7 @@ decisions:
 - Include `.md` and `.markdown` files only.
 - Start the sidebar at 30 terminal columns.
 - Cap rendered Markdown content at 120 columns.
-- Add 6 columns of left padding when the viewport is wider than the content
-  cap.
+- Keep one space between the line-number gutter and rendered text.
 - Persist layout settings per workspace under the user config directory.
 - Do not write project-local configuration into browsed workspaces.
 - Do not require an automatic startup document.
@@ -102,20 +106,24 @@ decisions:
 | `Tab` | Switch focus between the file tree and rendered viewport |
 | `Up` / `Down` | Move up or down in the focused pane |
 | `j` / `k` | Move down or up in the sidebar as convenience aliases |
-| `Left` / `Right` | Collapse or expand folders in the sidebar |
+| `Left` / `Right` | Walk up/collapse or expand/walk into folders in the sidebar |
 | `Shift+Left` / `Shift+Right` | Decrease or increase sidebar width |
 | `Enter` | Open a file or toggle a folder in the sidebar |
 | `PageUp` / `PageDown` | Scroll the viewport by a full page |
 | `u` / `d` | Scroll the viewport by a half page |
 | Mouse wheel | Scroll the rendered viewport |
-| Mouse click | Set focus, select files, drag the divider, or activate document links |
+| Mouse click | Set focus, select files, drag the divider, activate links, or copy a numbered line |
 | `Backspace` | Return to the previous document in history |
-| `e` | Open the active Markdown file in `$EDITOR` or fallback to `vi` |
+| `Shift+R` | Rescan the workspace file listing and reload the active document |
+| `e` | Enter inline edit mode for the active Markdown file |
+| `Esc` | Leave edit mode and discard unsaved edits |
+| `Ctrl+S` / `Cmd+S` | Save the edit buffer when the terminal forwards the key |
 | `q` / `Ctrl+C` | Quit gracefully |
 
 ## Documentation
 
 - `AGENTS.md`: agent-facing project index and development workflow.
+- `PRODUCT.md`: product behavior and user-facing functionality.
 - `tasks/0001-terminal-markdown-browser/overview.md`: task sequence for the
   terminal Markdown browser feature.
 - `tasks/0001-terminal-markdown-browser/requirements.md`: user-facing

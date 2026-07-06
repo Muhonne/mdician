@@ -1,10 +1,8 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -218,7 +216,7 @@ func TestModelRendersClickableLinksWithoutKeyboardLinkFocus(t *testing.T) {
 	assertCurrentDocument(t, model, "root.md")
 }
 
-func TestModelWideViewportCapsMarkdownContentWithPadding(t *testing.T) {
+func TestModelWideViewportCapsMarkdownContentWithoutExtraGutterGap(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"wide.md": strings.Repeat("word ", 80),
 	}, 0)
@@ -234,15 +232,16 @@ func TestModelWideViewportCapsMarkdownContentWithPadding(t *testing.T) {
 	}
 	for _, line := range strings.Split(model.Viewport.View(), "\n") {
 		stripped := xansi.Strip(line)
-		if strings.TrimSpace(stripped) == "" {
+		content := stripRenderedLineNumber(stripped)
+		if strings.TrimSpace(content) == "" {
 			continue
 		}
-		if !strings.HasPrefix(stripped, strings.Repeat(" ", layout.WideViewportLeftPadding)) {
-			t.Fatalf("rendered line = %q, want six-column left padding", stripped)
+		if strings.HasPrefix(content, strings.Repeat(" ", layout.WideViewportLeftPadding)) {
+			t.Fatalf("rendered line = %q, want one space between line number and text", stripped)
 		}
-		maxWidth := layout.MarkdownContentWidthCap + layout.WideViewportLeftPadding
+		maxWidth := layout.MarkdownContentWidthCap
 		if width := xansi.StringWidth(line); width > maxWidth {
-			t.Fatalf("rendered line width = %d, want <= content cap plus padding: %q", width, line)
+			t.Fatalf("rendered line width = %d, want <= content cap: %q", width, line)
 		}
 	}
 }
@@ -533,6 +532,46 @@ func TestModelQuickOpenSearchExpandsFolderMatch(t *testing.T) {
 	}
 }
 
+func TestModelLineNumberClickCopiesWorkspaceRelativeLineReference(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"docs/guide.md": "first line\nsecond line\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+	guide, _ := model.documentByRelPath("docs/guide.md")
+	model.openDocument(guide, false)
+
+	rendered := xansi.Strip(model.Viewport.View())
+	if !strings.Contains(rendered, " 1 ") || !strings.Contains(rendered, " 2 ") || strings.Contains(rendered, "|") {
+		t.Fatalf("Viewport = %q, want rendered line-number gutter without pipe", rendered)
+	}
+
+	model, cmd := updateModelWithCmd(t, model, tea.MouseClickMsg{
+		X:      model.Layout.ViewportX,
+		Y:      1,
+		Button: tea.MouseLeft,
+	})
+
+	if cmd == nil {
+		t.Fatal("line-number click command = nil, want clipboard command")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("line-number click command = %#v, want clipboard and flash timer batch", cmd())
+	}
+	if got, want := fmt.Sprint(batch[0]()), "docs/guide.md:2: second line"; got != want {
+		t.Fatalf("clipboard message = %q, want %q", got, want)
+	}
+	if view := model.Viewport.View(); !strings.Contains(view, "48;5;250") {
+		t.Fatalf("Viewport = %q, want copied line highlight", view)
+	}
+	assertStatusContains(t, model, "Copied docs/guide.md:2")
+
+	model = updateModel(t, model, copiedLineFlashExpiredMsg{ID: model.copyFlashID})
+	if view := model.Viewport.View(); strings.Contains(view, "48;5;250") {
+		t.Fatalf("Viewport = %q, want copied line highlight cleared", view)
+	}
+}
+
 func TestModelResizesWithKeyboardMouseAndTerminal(t *testing.T) {
 	model := testModel(t, map[string]string{"README.md": "# Hello\n"}, 30)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 100, Height: 20})
@@ -686,117 +725,218 @@ func TestModelEditWithoutActiveDocumentSetsStatus(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("edit command = non-nil, want nil without active document")
 	}
+	if updated.Editing {
+		t.Fatal("Editing = true, want false without active document")
+	}
 	assertStatusContains(t, updated, "No active Markdown file")
 }
 
-func TestModelEditStartsExternalEditorCommand(t *testing.T) {
-	t.Setenv("EDITOR", "test-editor --wait")
+func TestModelEditModeEditsSavesAndShowsIndicator(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"a.md": "# A\n",
 	}, 0)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
 	a, _ := model.documentByRelPath("a.md")
 	model.openDocument(a, false)
-	var captured *exec.Cmd
-	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
-		captured = command
-		return func() tea.Msg {
-			return callback(nil)
-		}
-	})
-	defer restore()
 
-	_, cmd := updateModelWithCmd(t, model, printable("e"))
+	model = updateModel(t, model, printable("e"))
 
-	if cmd == nil {
-		t.Fatal("edit command = nil, want external editor command")
+	if !model.Editing {
+		t.Fatal("Editing = false, want inline edit mode")
 	}
-	if captured == nil {
-		t.Fatal("captured command = nil, want editor process")
+	if model.EditDirty {
+		t.Fatal("EditDirty = true, want clean buffer on entry")
 	}
-	want := []string{"test-editor", "--wait", a.Path}
-	if strings.Join(captured.Args, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("Args = %#v, want %#v", captured.Args, want)
+	if !strings.Contains(model.render(), "Editing: saved") {
+		t.Fatalf("render missing saved indicator: %q", model.render())
+	}
+
+	model = updateModel(t, model, printable("!"))
+
+	if !model.EditDirty {
+		t.Fatal("EditDirty = false, want modified buffer")
+	}
+	if got := model.EditLines[0]; got != "!# A" {
+		t.Fatalf("EditLines[0] = %q, want inserted text", got)
+	}
+	if !strings.Contains(model.render(), "Editing: modified") {
+		t.Fatalf("render missing modified indicator: %q", model.render())
+	}
+
+	model = updateModel(t, model, key('s', "s", tea.ModCtrl))
+
+	content, err := os.ReadFile(a.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(content); got != "!# A\n" {
+		t.Fatalf("file content = %q, want saved edit", got)
+	}
+	if model.EditDirty {
+		t.Fatal("EditDirty = true, want clean buffer after save")
+	}
+	if !strings.Contains(model.render(), "Editing: saved") {
+		t.Fatalf("render missing saved indicator after save: %q", model.render())
+	}
+
+	model = updateModel(t, model, printable("?"))
+	model = updateModel(t, model, key('s', "s", tea.ModSuper))
+	content, err = os.ReadFile(a.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(content); got != "!?# A\n" {
+		t.Fatalf("file content = %q, want terminal-forwarded Cmd+S save", got)
 	}
 }
 
-func TestModelEditCompletionReloadsDocumentAndClampsScroll(t *testing.T) {
+func TestModelEditEscapeDiscardsChanges(t *testing.T) {
 	model := testModel(t, map[string]string{
-		"a.md": longDocument(40),
+		"a.md": "original\n",
 	}, 0)
-	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 6})
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
 	a, _ := model.documentByRelPath("a.md")
 	model.openDocument(a, false)
-	model.Focus = FocusViewport
-	model.Viewport.ScrollBy(30)
-	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
-		return func() tea.Msg {
-			if err := os.WriteFile(a.Path, []byte("# Edited\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return callback(nil)
-		}
-	})
-	defer restore()
 
-	model, cmd := updateModelWithCmd(t, model, printable("e"))
-	if cmd == nil {
-		t.Fatal("edit command = nil, want external editor command")
-	}
-	model = updateModel(t, model, cmd())
+	model = updateModel(t, model, printable("e"))
+	model = updateModel(t, model, printable("!"))
+	model = updateModel(t, model, key(tea.KeyEsc, "", 0))
 
-	if !strings.Contains(model.Viewport.View(), "Edited") {
-		t.Fatalf("Viewport = %q, want edited content", model.Viewport.View())
+	if model.Editing {
+		t.Fatal("Editing = true, want false after Esc")
 	}
-	if model.Viewport.ScrollY() > model.Viewport.MaxScrollY() {
-		t.Fatalf("ScrollY = %d, max = %d", model.Viewport.ScrollY(), model.Viewport.MaxScrollY())
+	assertCurrentDocument(t, model, "a.md")
+	content, err := os.ReadFile(a.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(content); got != "original\n" {
+		t.Fatalf("file content = %q, want discarded edit", got)
+	}
+	assertStatusContains(t, model, "Discarded edits")
+}
+
+func TestModelEditEnterAndBackspaceUpdateBuffer(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "ab\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+
+	model = updateModel(t, model, printable("e"))
+	model = updateModel(t, model, key(tea.KeyRight, "", 0))
+	model = updateModel(t, model, key(tea.KeyEnter, "", 0))
+
+	if got := strings.Join(model.EditLines, "|"); got != "a|b" {
+		t.Fatalf("EditLines = %q, want split line", got)
+	}
+
+	model = updateModel(t, model, key(tea.KeyBackspace, "", 0))
+
+	if got := strings.Join(model.EditLines, "|"); got != "ab" {
+		t.Fatalf("EditLines = %q, want joined line after backspace", got)
 	}
 }
 
-func TestModelEditProcessFailureKeepsRunningAndReportsStatus(t *testing.T) {
+func TestModelEditSaveFailureKeepsEditModeOpen(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"a.md": "# A\n",
 	}, 0)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
 	a, _ := model.documentByRelPath("a.md")
 	model.openDocument(a, false)
-	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
-		return func() tea.Msg {
-			return callback(errors.New("launch failed"))
-		}
-	})
-	defer restore()
+	model = updateModel(t, model, printable("e"))
+	model = updateModel(t, model, printable("!"))
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(a.Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	model, cmd := updateModelWithCmd(t, model, printable("e"))
-	model = updateModel(t, model, cmd())
+	model = updateModel(t, model, key('s', "s", tea.ModCtrl))
+
+	if !model.Editing {
+		t.Fatal("Editing = false, want edit mode to remain open after save failure")
+	}
+	if !model.EditDirty {
+		t.Fatal("EditDirty = false, want unsaved buffer after save failure")
+	}
+	assertStatusContains(t, model, "Save a.md")
+}
+
+func TestModelRefreshWorkspaceRescansListingAndReloadsCurrentDocument(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# Old\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	writeWorkspaceFile(t, model.Workspace, "a.md", "# New\n")
+	writeWorkspaceFile(t, model.Workspace, "b.md", "# B\n")
+
+	model = updateModel(t, model, printable("R"))
 
 	assertCurrentDocument(t, model, "a.md")
-	assertStatusContains(t, model, "Editor a.md")
-	assertStatusContains(t, model, "launch failed")
+	if !strings.Contains(model.Viewport.View(), "New") {
+		t.Fatalf("Viewport = %q, want refreshed document content", model.Viewport.View())
+	}
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"a.md", "b.md"})
+	if _, ok := model.documentByRelPath("b.md"); !ok {
+		t.Fatal("documentByRelPath(b.md) ok = false, want refreshed scan result")
+	}
+	model.Search.OpenSearch()
+	if got := relPathsFromMatches(model.Search.Matches); !containsString(got, "b.md") {
+		t.Fatalf("Search matches = %#v, want refreshed b.md entry", got)
+	}
+	assertStatusContains(t, model, "Reloaded 2 Markdown files")
 }
 
-func TestModelEditReloadFailureKeepsRunningAndReportsStatus(t *testing.T) {
+func TestModelRefreshWorkspaceClearsDeletedActiveDocument(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# A\n",
+		"b.md": "# B\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
+
+	model = updateModel(t, model, printable("R"))
+
+	if model.Current.Path != "" {
+		t.Fatalf("Current.Path = %q, want cleared active document", model.Current.Path)
+	}
+	if strings.Contains(model.Viewport.View(), "A") {
+		t.Fatalf("Viewport = %q, want deleted document content cleared", model.Viewport.View())
+	}
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"b.md"})
+	assertStatusContains(t, model, "Active Markdown file is no longer available")
+}
+
+func TestModelRefreshWorkspaceReportsEmptyWorkspace(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"a.md": "# A\n",
 	}, 0)
 	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
 	a, _ := model.documentByRelPath("a.md")
 	model.openDocument(a, false)
-	restore := stubExecProcess(t, func(command *exec.Cmd, callback tea.ExecCallback) tea.Cmd {
-		return func() tea.Msg {
-			if err := os.Remove(a.Path); err != nil {
-				t.Fatal(err)
-			}
-			return callback(nil)
-		}
-	})
-	defer restore()
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
 
-	model, cmd := updateModelWithCmd(t, model, printable("e"))
-	model = updateModel(t, model, cmd())
+	model = updateModel(t, model, printable("R"))
 
-	assertCurrentDocument(t, model, "a.md")
-	assertStatusContains(t, model, "Reload a.md")
+	if model.Current.Path != "" {
+		t.Fatalf("Current.Path = %q, want cleared active document", model.Current.Path)
+	}
+	if got := len(model.Tree.VisibleRows()); got != 0 {
+		t.Fatalf("len(Tree.VisibleRows()) = %d, want empty listing", got)
+	}
+	assertStatusContains(t, model, "No Markdown files found")
 }
 
 func TestModelQuitKeysReturnQuitCommand(t *testing.T) {
@@ -846,12 +986,14 @@ func updateModelWithCmd(t *testing.T, model Model, msg tea.Msg) (Model, tea.Cmd)
 	return updated.(Model), cmd
 }
 
-func stubExecProcess(t *testing.T, stub func(*exec.Cmd, tea.ExecCallback) tea.Cmd) func() {
+func writeWorkspaceFile(t *testing.T, workspace, relPath, content string) {
 	t.Helper()
-	previous := execProcess
-	execProcess = stub
-	return func() {
-		execProcess = previous
+	path := filepath.Join(workspace, filepath.FromSlash(relPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -872,7 +1014,7 @@ func assertStatusContains(t *testing.T, model Model, substring string) {
 func clickViewport(t *testing.T, model Model, x, y int) Model {
 	t.Helper()
 	return updateModel(t, model, tea.MouseClickMsg{
-		X:      model.Layout.ViewportX + x,
+		X:      model.Layout.ViewportX + model.Viewport.LineGutterWidth() + x,
 		Y:      y,
 		Button: tea.MouseLeft,
 	})
@@ -885,6 +1027,28 @@ func key(code rune, text string, mod tea.KeyMod) tea.KeyPressMsg {
 func printable(text string) tea.KeyPressMsg {
 	runes := []rune(text)
 	return key(runes[0], text, 0)
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func stripRenderedLineNumber(line string) string {
+	line = strings.TrimLeft(line, " ")
+	for i, r := range line {
+		if r < '0' || r > '9' {
+			if r == ' ' {
+				return line[i+1:]
+			}
+			return line
+		}
+	}
+	return line
 }
 
 func visibleRelPaths(rows []TreeRow) []string {

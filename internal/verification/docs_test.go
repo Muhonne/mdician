@@ -35,8 +35,8 @@ func TestUserFlowDocumentationCoversMainGherkinJourneys(t *testing.T) {
 		"Scenario: Show a status message for an outside-workspace link",
 		"Scenario: Navigate back through document history",
 		"Scenario: Press Backspace with empty history",
-		"Scenario: Edit the active document through the external editor",
-		"Scenario: Handle editor launch failure",
+		"Scenario: Edit the active document inline",
+		"Scenario: Handle edit save failure",
 		"Scenario: Quit gracefully with q",
 		"Scenario: Quit gracefully with Ctrl+C",
 	} {

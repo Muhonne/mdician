@@ -21,7 +21,7 @@ Services status: not_started
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. Manual PTY session showed the file tree, selected `docs/guide.md` via `j`, `j`, `Enter`, and showed empty workspace state separately.
 
-### Layout tests cover initial sidebar width, viewport width, keyboard resizing, mouse resizing, terminal resizing, width clamping, 120-column content cap, 6-column padding, and persisted sidebar width.
+### Layout tests cover initial sidebar width, viewport width, keyboard resizing, mouse resizing, terminal resizing, width clamping, 120-column content cap, gutter spacing, and persisted sidebar width.
 
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. Exploratory launch showed the two-pane terminal layout with sidebar, divider, viewport, and status line.
@@ -51,7 +51,7 @@ Services status: not_started
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. No project-local configuration files were created in the disposable browsed workspace during exploratory testing.
 
-### Editor tests cover `$EDITOR`, fallback editor behavior, TUI resumption, document reload, missing active file, editor failure, and reload failure.
+### Editor tests cover inline edit start, text changes, save, discard, missing active file, save status, and modified/saved indicators.
 
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. Manual PTY session launched with `EDITOR=true`; pressing `e` briefly left the alternate screen, resumed the TUI, and reloaded `docs/guide.md`.
@@ -81,7 +81,7 @@ Services status: not_started
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. Manual README render showed styled link text for `Guide`, `Outside`, and `Missing`; keyboard navigation did not expose any visible link-focus mode.
 
-### Terminal UI verification covers wide viewport Markdown content capped at 120 columns with 6 columns of left padding.
+### Terminal UI verification covers wide viewport Markdown content capped at 120 columns with one-space line-number gutter spacing.
 
 - Verdict: pass
 - Evidence: Prior RUN_TESTS phase reported pass. This specific visual constraint was not re-measured manually because automated verification already covers it.

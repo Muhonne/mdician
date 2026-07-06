@@ -7,12 +7,12 @@
 - Workspace scanner: create Markdown-only workspace discovery that includes `.md` and `.markdown` files while ignoring `.git`, `node_modules`, `.build`, `dist`, and `vendor`.
 - File tree: create a left-sidebar tree that represents filtered Markdown files and directories, supports expand/collapse state, selection, keyboard navigation, and mouse selection.
 - Viewport: create the rendered document pane that scrolls by line, full page, half page, and mouse wheel while maintaining document scroll state.
-- Layout manager: create the two-column layout behavior with a 30-column initial sidebar, mouse divider resizing, `Shift+Left` and `Shift+Right` resizing, terminal resize handling, 120-column Markdown content cap, and 6-column left padding for capped content in wider viewports.
+- Layout manager: create the two-column layout behavior with a 30-column initial sidebar, mouse divider resizing, `Shift+Left` and `Shift+Right` resizing, terminal resize handling, 120-column Markdown content cap, and one-space line-number gutter spacing.
 - Markdown renderer: create a Glamour-backed rendering layer that produces a cohesive dark terminal Markdown view and respects viewport width constraints.
 - Link extraction and resolution: create a separate model for Markdown links and Obsidian-style wiki-links so mouse clicks can resolve visible links independently from ANSI-rendered output.
 - Wiki-link chooser: create a chooser state for ambiguous wiki-links that match multiple Markdown files.
 - History: create lightweight document navigation history so `Backspace` returns to the previous document.
-- External editor launcher: create the edit escape hatch that suspends the TUI, opens the active Markdown file in `$EDITOR` or a fallback terminal editor, then resumes and reloads the document.
+- Inline editor: create the raw Markdown edit mode for the active document, including cursor movement, text changes, discard, save, and saved/modified status.
 - Configuration storage: create per-workspace layout persistence in the user config directory without writing project-local config files.
 - Status messaging: create transient non-fatal feedback for unresolved links, unsupported outside-workspace links, file read errors, editor errors, and other recoverable conditions.
 - Documentation: add top-level project documentation in later phases covering startup/build/run/test instructions, Gherkin user-flow scenarios, and agentic development guidance with a TDD workflow.
@@ -46,7 +46,7 @@ No network endpoints or service APIs are required.
 - Layout to renderer and viewport: terminal resize, sidebar resize, and viewport width changes trigger re-rendering or reflowing as needed so Markdown wrapping remains correct.
 - Layout to config storage: user-selected sidebar width is saved per workspace and restored on later launches.
 - Bubble Tea event loop to components: keyboard and mouse events are routed to the active pane, divider drag handling, viewport scrolling, file tree interaction, history navigation, edit mode, and quit handling.
-- Editor launcher to document loader: after the external editor exits, the active file is reloaded and the viewport reflects the updated content.
+- Inline editor to document loader: saving writes the active file, while discarding reloads the active document from disk.
 - Documentation to development workflow: future README, Gherkin user-flow docs, and `AGENTS.md` should document how users start the app and how agents should follow a TDD workflow.
 
 ## Failure Modes
@@ -65,8 +65,8 @@ No network endpoints or service APIs are required.
 - Terminal is too narrow for the preferred layout: clamp dimensions to usable values, preserve app stability, and avoid overlapping UI.
 - User config directory is unavailable or preferences cannot be saved: continue running with in-memory layout state and show a non-fatal status message.
 - Stored sidebar width is invalid for the current terminal size: clamp it to a usable width.
-- `$EDITOR` is unset: use the configured fallback terminal editor.
-- External editor fails to start: keep the TUI running and show a status message.
-- Active file is changed or deleted while editing: reload if possible; otherwise keep the app open and show a status message.
+- Active file cannot be read when editing starts: keep the app in reading mode and show a status message.
+- Active file cannot be saved from edit mode: keep the edit buffer open and show a status message.
+- Active file is changed or deleted while editing: discard reloads if possible; otherwise keep the app open and show a status message.
 - History is empty and `Backspace` is pressed: do nothing or show a minimal status message without changing documents.
 - Terminal color support is limited: degrade styling legibly while preserving selection, focus, and link visibility.

@@ -11,6 +11,7 @@ Top-level documents:
 
 - `README.md`: user-facing project overview, startup guidance, build guidance,
   test guidance, controls, and documentation map.
+- `PRODUCT.md`: product behavior and user-facing functionality.
 - `AGENTS.md`: this agent-facing index and workflow guide.
 
 Task documents:
@@ -26,7 +27,7 @@ Task documents:
   viewport behavior.
 - `tasks/0001-terminal-markdown-browser/007.md`: link resolution and history.
 - `tasks/0001-terminal-markdown-browser/008.md`: Bubble Tea app shell.
-- `tasks/0001-terminal-markdown-browser/009.md`: external editor escape hatch.
+- `tasks/0001-terminal-markdown-browser/009.md`: inline editing.
 - `tasks/0001-terminal-markdown-browser/010.md`: complete automated
   verification.
 - `tasks/0001-terminal-markdown-browser/requirements.md`: product
@@ -59,8 +60,8 @@ For each implementation step:
 
 The current product direction is a Go terminal app using latest available
 Charmbracelet v2 package APIs where applicable, Bubble Tea for the event loop,
-Glamour for Markdown rendering, mouse-only document link activation, and
-per-workspace layout persistence in the user config directory.
+Glamour for Markdown rendering, mouse-only document link activation, inline
+editing, and per-workspace layout persistence in the user config directory.
 
 ## TDD And Verification
 
@@ -85,8 +86,7 @@ documentation workflow checks.
 - Use a two-pane TUI with a 30-column initial sidebar.
 - Let the viewport use remaining terminal width.
 - Cap Markdown content width at 120 columns.
-- Add 6 columns of left padding when the viewport is wider than the content
-  cap.
+- Keep one space between the line-number gutter and rendered text.
 - Persist sidebar width per workspace under the user config directory.
 - Do not write configuration into the browsed workspace.
 - Start without requiring an automatic startup document.
@@ -95,6 +95,7 @@ documentation workflow checks.
 - Show status messages for broken, unsupported, or outside-workspace links
   while keeping the current document open.
 - Show a chooser when a wiki-link resolves to multiple Markdown files.
-- Open the active document through `$EDITOR`, with a fallback terminal editor
-  when `$EDITOR` is unset.
+- Press `e` to edit the active document inline.
+- Press `Esc` in edit mode to discard unsaved edits and return to reading.
+- Press `Ctrl+S` or terminal-forwarded `Cmd+S` in edit mode to save.
 - Quit gracefully on `q` and `Ctrl+C`.

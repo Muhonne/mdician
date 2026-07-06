@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"mdician/internal/links"
 )
@@ -26,8 +28,12 @@ type Viewport struct {
 	width          int
 	height         int
 	lines          []string
+	sourceLines    []string
 	scrollY        int
 	linkReferences []links.Reference
+	gutterWidth    int
+	copiedLine     int
+	copiedLineSet  bool
 }
 
 // NewViewport creates a viewport with stable dimensions and empty content.
@@ -57,6 +63,19 @@ func (v *Viewport) SetContent(content string) {
 		v.lines = []string{""}
 	}
 	v.clampScroll()
+}
+
+// SetSourceLines stores source Markdown lines for line-number copying.
+func (v *Viewport) SetSourceLines(lines []string) {
+	v.sourceLines = append([]string(nil), lines...)
+	if len(v.sourceLines) == 0 {
+		v.gutterWidth = 0
+		return
+	}
+	v.gutterWidth = lineNumberDigits(len(v.sourceLines)) + len("  ")
+	if v.copiedLineSet && v.copiedLine >= len(v.sourceLines) {
+		v.ClearCopiedLine()
+	}
 }
 
 // Width returns the viewport width in terminal columns.
@@ -95,6 +114,23 @@ func (v Viewport) VisibleLines() []string {
 	return visible
 }
 
+// LineGutterWidth returns the current line-number gutter width.
+func (v Viewport) LineGutterWidth() int {
+	return v.gutterWidth
+}
+
+// SetCopiedLine marks a source line for transient visual feedback.
+func (v *Viewport) SetCopiedLine(line int) {
+	v.copiedLine = line
+	v.copiedLineSet = true
+}
+
+// ClearCopiedLine removes the transient copy feedback marker.
+func (v *Viewport) ClearCopiedLine() {
+	v.copiedLine = 0
+	v.copiedLineSet = false
+}
+
 // SetLinkReferences replaces the source-level references used for hit testing.
 func (v *Viewport) SetLinkReferences(references []links.Reference) {
 	v.linkReferences = append([]links.Reference(nil), references...)
@@ -110,6 +146,10 @@ func (v Viewport) HitTestLink(x, y int) (links.Reference, bool) {
 	if x < 0 || y < 0 || x >= v.width || y >= v.height {
 		return links.Reference{}, false
 	}
+	if x < v.gutterWidth {
+		return links.Reference{}, false
+	}
+	x -= v.gutterWidth
 	line := v.scrollY + y
 	for _, reference := range v.linkReferences {
 		if reference.Line == line &&
@@ -121,9 +161,32 @@ func (v Viewport) HitTestLink(x, y int) (links.Reference, bool) {
 	return links.Reference{}, false
 }
 
+// HitTestLineNumber maps viewport-relative coordinates to a source line.
+func (v Viewport) HitTestLineNumber(x, y int) (int, string, bool) {
+	if x < 0 || y < 0 || x >= v.gutterWidth || y >= v.height {
+		return 0, "", false
+	}
+	line := v.scrollY + y
+	if line < 0 || line >= len(v.sourceLines) {
+		return 0, "", false
+	}
+	return line, v.sourceLines[line], true
+}
+
 // View returns the visible rendered content.
 func (v Viewport) View() string {
-	return strings.Join(v.VisibleLines(), "\n")
+	lines := v.VisibleLines()
+	if v.gutterWidth == 0 {
+		return strings.Join(lines, "\n")
+	}
+	for i := range lines {
+		lineNumber := v.scrollY + i + 1
+		lines[i] = fmt.Sprintf(" %*d %s", v.gutterWidth-len("  "), lineNumber, lines[i])
+		if v.copiedLineSet && lineNumber-1 == v.copiedLine {
+			lines[i] = copiedLineStyle.Width(v.width).Render(lines[i])
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ScrollBy moves the viewport by delta lines.
@@ -177,6 +240,22 @@ func (v *Viewport) halfPageSize() int {
 func (v *Viewport) clampScroll() {
 	v.scrollY = clamp(v.scrollY, 0, v.MaxScrollY())
 }
+
+func lineNumberDigits(value int) int {
+	if value <= 0 {
+		return 1
+	}
+	digits := 0
+	for value > 0 {
+		digits++
+		value /= 10
+	}
+	return digits
+}
+
+var copiedLineStyle = lipgloss.NewStyle().
+	Background(lipgloss.Color("250")).
+	Foreground(lipgloss.Color("16"))
 
 func normalizedViewportKey(msg tea.KeyPressMsg) (ViewportKey, bool) {
 	switch msg.String() {

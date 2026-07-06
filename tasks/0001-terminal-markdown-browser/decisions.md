@@ -4,9 +4,9 @@
 
 The clarified requirement is nice Markdown rendering, not Glow specifically. Glamour directly provides the ANSI Markdown rendering capability; Glow can be ignored unless a specific reusable helper proves useful.
 
-## Treat mdician as a Markdown reader with an external-editor escape hatch, not an inline editor.
+## Treat mdician as a Markdown reader with a focused inline editor for quick Markdown changes.
 
-This keeps the app focused on rendered document browsing and delegates editing to established terminal editors through `$EDITOR`.
+This keeps the main experience focused on rendered document browsing while allowing direct edits without leaving the TUI.
 
 ## Start from an empty repository with no existing architecture to preserve.
 
@@ -20,7 +20,7 @@ The supplied architecture sketch defines the terminal-hosted mdician binary with
 
 The PRD explicitly requires dark ANSI/TrueColor styling, a `│` column divider, and high-contrast highlights for selected files and focused links.
 
-## Support arrow keys as first-class navigation controls, with `j`/`k` as additional Vim-style aliases; support `Enter` for sidebar open/toggle, mouse click for file opening and document-link activation, `Backspace` for history, `e` for external edit, and `q`/`Ctrl+C` to quit.
+## Support arrow keys as first-class navigation controls, with `j`/`k` as additional Vim-style aliases; support `Enter` for sidebar open/toggle, mouse click for file opening, document-link activation, and line reference copying, `Backspace` for history, `Shift+R` for manual workspace refresh, `e` for inline edit, `Esc` to discard edits, `Ctrl+S`/terminal-forwarded `Cmd+S` to save edits, and `q`/`Ctrl+C` to quit.
 
 The user clarified that links should not be keyboard-focusable and only clicks should activate links, so `Enter` should not be specified as a document-link action.
 
@@ -32,7 +32,7 @@ How should keyboard focus switch between the file tree and rendered viewport?
 
 The user explicitly clarified that arrow keys are the common navigation method and asked to add full support.
 
-## Left collapses, Right expands
+## Left selects parents and collapses; Right expands and selects child folders
 
 How should Left/Right arrows behave in the sidebar tree?
 
@@ -88,17 +88,17 @@ The user selected half-page behavior for the viewport paging aliases.
 
 The user asked for clarification; an ASCII string such as `IMPLEMENTATION_LOG_TEST` has one terminal column per character, so its 23 characters occupy 23 columns.
 
-## Use a 30-column sidebar width; the viewport takes the remaining width, rendered Markdown content is capped at 120 columns, and capped content has 6 columns of left padding.
+## Use a 30-column sidebar width; the viewport takes the remaining width, rendered Markdown content is capped at 120 columns, and line-numbered content starts one space after the gutter.
 
-The user superseded the earlier 40-column sidebar with a 30-column sidebar and specified 6-character left padding for wide viewport content.
+The user superseded the earlier 40-column sidebar with a 30-column sidebar, then tightened the line-numbered viewport so rendered text starts one space after the number.
 
-## 6char left padding, and make the sidebar 30 chars wide
+## One-space line-number gutter gap, and make the sidebar 30 chars wide
 
-When the viewport is wider than the 120-column Markdown content cap, how should the content be aligned?
+When the viewport shows line numbers, rendered text should start one space after the number.
 
-## When Markdown content is capped below viewport width, render it with 6 columns of left padding.
+## When Markdown content is capped below viewport width, keep the line-number gutter tight.
 
-The user answered the wide viewport alignment question with a 6-character left padding preference.
+The current line-numbered viewport should not add wide-viewport padding between the line number and rendered text; one separating space is enough.
 
 ## Target the latest Charmbracelet v2 package APIs for Bubble Tea/Bubbles/Lip Gloss/Glamour where available.
 

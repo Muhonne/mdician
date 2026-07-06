@@ -6,13 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
 
 	"mdician/internal/config"
-	"mdician/internal/editor"
 	"mdician/internal/history"
 	"mdician/internal/layout"
 	"mdician/internal/links"
@@ -44,17 +44,24 @@ type Model struct {
 	History  history.Stack
 	Status   status.Message
 
+	Editing                     bool
+	EditLines                   []string
+	EditCursorLine              int
+	EditCursorColumn            int
+	EditScrollY                 int
+	EditDirty                   bool
+	editOriginalTrailingNewline bool
+
 	renderer markdown.Renderer
 	store    config.Store
 	result   scanner.Result
+
+	copyFlashID int
 }
 
-type editorFinishedMsg struct {
-	Document scanner.Document
-	Err      error
+type copiedLineFlashExpiredMsg struct {
+	ID int
 }
-
-var execProcess = tea.ExecProcess
 
 // NewModel creates a complete app shell from startup scan and preference state.
 func NewModel(result scanner.Result, preferences config.WorkspacePreferences, store config.Store) Model {
@@ -95,10 +102,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd := m.handleKey(msg); cmd != nil {
 			return m, cmd
 		}
-	case editorFinishedMsg:
-		m.handleEditorFinished(msg)
+	case copiedLineFlashExpiredMsg:
+		m.handleCopiedLineFlashExpired(msg)
 	case tea.MouseClickMsg:
-		m.handleMouseClick(tea.Mouse(msg))
+		if cmd := m.handleMouseClick(tea.Mouse(msg)); cmd != nil {
+			return m, cmd
+		}
 	case tea.MouseMotionMsg:
 		m.handleMouseMotion(tea.Mouse(msg))
 	case tea.MouseReleaseMsg:
@@ -118,6 +127,13 @@ func (m Model) View() tea.View {
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.Editing {
+		if normalizedGlobalKey(msg) == "force-quit" {
+			return tea.Quit
+		}
+		return m.handleEditKey(msg)
+	}
+
 	if m.Search.Open {
 		if normalizedGlobalKey(msg) == "force-quit" {
 			return tea.Quit
@@ -151,8 +167,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.afterLayoutWidthChanged()
 		}
 		return nil
+	case "refresh":
+		m.refreshWorkspace()
+		return nil
 	case "edit":
-		return m.editCurrentDocument()
+		m.startEditing()
+		return nil
 	}
 
 	if m.Chooser.Open {
@@ -182,39 +202,49 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) handleMouseClick(mouse tea.Mouse) {
+func (m *Model) handleMouseClick(mouse tea.Mouse) tea.Cmd {
 	if mouse.Button != tea.MouseLeft {
-		return
+		return nil
+	}
+
+	if m.Editing {
+		m.handleEditMouseClick(mouse)
+		return nil
 	}
 
 	if m.Layout.HitDivider(mouse.X, mouse.Y) {
 		m.Layout.BeginDividerDrag(mouse.X)
-		return
+		return nil
 	}
 
 	if m.inSidebar(mouse.X, mouse.Y) {
 		m.Focus = FocusSidebar
 		event := m.Tree.SelectMouse(mouse.X, mouse.Y, m.treeArea())
 		m.handleTreeEvent(event)
-		return
+		return nil
 	}
 
 	if m.inViewport(mouse.X, mouse.Y) {
 		m.Focus = FocusViewport
 		if m.Search.Open {
 			m.handleSearchClick(mouse.X, mouse.Y)
-			return
+			return nil
 		}
 		if m.Chooser.Open {
 			m.handleChooserClick(mouse.X, mouse.Y)
-			return
+			return nil
 		}
 		area := m.contentViewportArea()
-		ref, ok := m.Viewport.HitTestLink(mouse.X-area.X, mouse.Y-area.Y)
-		if ok {
+		x := mouse.X - area.X
+		y := mouse.Y - area.Y
+		if line, text, ok := m.Viewport.HitTestLineNumber(x, y); ok {
+			return m.copyLineReference(line, text)
+		}
+		if ref, ok := m.Viewport.HitTestLink(x, y); ok {
 			m.resolveReference(ref)
 		}
 	}
+	return nil
 }
 
 func (m *Model) handleMouseMotion(mouse tea.Mouse) {
@@ -244,30 +274,247 @@ func (m *Model) handleTreeEvent(event TreeEvent) {
 	}
 }
 
-func (m *Model) editCurrentDocument() tea.Cmd {
-	if m.Current.Path == "" {
-		m.setStatus("No active Markdown file to edit")
-		return nil
-	}
-
-	document := m.Current
-	command := editor.Select(os.Environ())
-	process := command.Process(document.Path)
-	return execProcess(process, func(err error) tea.Msg {
-		return editorFinishedMsg{Document: document, Err: err}
-	})
-}
-
-func (m *Model) handleEditorFinished(msg editorFinishedMsg) {
-	if msg.Document.Path == "" {
-		m.setStatus("No active Markdown file to reload")
+func (m *Model) refreshWorkspace() {
+	result, err := scanner.Scan(m.Workspace)
+	if err != nil {
+		m.setStatus(fmt.Sprintf("Refresh workspace: %v", err))
 		return
 	}
 
-	reloaded := m.reloadDocument(msg.Document, false)
-	if msg.Err != nil && reloaded {
-		m.setStatus(fmt.Sprintf("Editor %s: %v", msg.Document.RelPath, msg.Err))
+	currentPath := m.Current.Path
+	m.result = result
+	m.Tree = NewTree(result)
+	m.Resolver = links.NewResolver(result)
+	m.Search = NewFileSearch(result.Documents)
+	m.Chooser = links.Chooser{}
+
+	if result.Empty() {
+		m.clearCurrentDocument()
+		m.setStatus("No Markdown files found")
+		return
 	}
+
+	if currentPath != "" {
+		if document, ok := m.documentByPath(currentPath); ok {
+			if m.reloadDocument(document, false) {
+				m.setStatus(fmt.Sprintf("Reloaded %s", markdownFileCount(len(result.Documents))))
+			}
+			return
+		}
+		m.clearCurrentDocument()
+		m.setStatus("Active Markdown file is no longer available")
+		return
+	}
+
+	for _, issue := range result.Issues {
+		m.setStatus(issue.Message)
+		return
+	}
+	m.setStatus(fmt.Sprintf("Reloaded %s", markdownFileCount(len(result.Documents))))
+}
+
+func (m *Model) startEditing() {
+	if m.Current.Path == "" {
+		m.setStatus("No active Markdown file to edit")
+		return
+	}
+
+	source, err := os.ReadFile(m.Current.Path)
+	if err != nil {
+		m.setStatus(fmt.Sprintf("Edit %s: %v", m.Current.RelPath, err))
+		return
+	}
+	text := string(source)
+	m.Editing = true
+	m.EditLines = markdownSourceLines(text)
+	m.EditCursorLine = 0
+	m.EditCursorColumn = 0
+	m.EditScrollY = 0
+	m.EditDirty = false
+	m.editOriginalTrailingNewline = strings.HasSuffix(text, "\n")
+	m.Focus = FocusViewport
+	m.setStatus(fmt.Sprintf("Editing %s", m.Current.RelPath))
+}
+
+func (m *Model) handleEditKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch {
+	case msg.String() == "esc":
+		m.discardEditing()
+	case editSaveKey(msg):
+		m.saveEditing()
+	case msg.String() == "up":
+		m.moveEditCursor(-1, 0)
+	case msg.String() == "down":
+		m.moveEditCursor(1, 0)
+	case msg.String() == "left":
+		m.moveEditCursorLeft()
+	case msg.String() == "right":
+		m.moveEditCursorRight()
+	case msg.String() == "home":
+		m.EditCursorColumn = 0
+	case msg.String() == "end":
+		m.EditCursorColumn = runeLen(m.currentEditLine())
+	case msg.String() == "enter":
+		m.splitEditLine()
+	case msg.String() == "backspace":
+		m.backspaceEdit()
+	case msg.String() == "tab":
+		m.insertEditText("  ")
+	default:
+		if text := msg.Key().Text; text != "" {
+			m.insertEditText(text)
+		}
+	}
+	m.ensureEditCursorVisible()
+	return nil
+}
+
+func (m *Model) handleEditMouseClick(mouse tea.Mouse) {
+	if !m.inViewport(mouse.X, mouse.Y) {
+		return
+	}
+	area := m.contentViewportArea()
+	line := m.EditScrollY + mouse.Y - area.Y
+	if line < 0 || line >= len(m.EditLines) {
+		return
+	}
+	column := mouse.X - area.X - editGutterWidth(len(m.EditLines))
+	m.EditCursorLine = line
+	m.EditCursorColumn = clamp(column, 0, runeLen(m.EditLines[line]))
+	m.ensureEditCursorVisible()
+}
+
+func (m *Model) discardEditing() {
+	reloaded := true
+	if m.Current.Path != "" {
+		reloaded = m.reloadDocument(m.Current, false)
+	}
+	m.clearEditing()
+	if reloaded {
+		m.setStatus("Discarded edits")
+	}
+}
+
+func (m *Model) saveEditing() {
+	if m.Current.Path == "" {
+		m.setStatus("No active Markdown file to save")
+		return
+	}
+	source := strings.Join(m.EditLines, "\n")
+	if m.editOriginalTrailingNewline {
+		source += "\n"
+	}
+	if err := os.WriteFile(m.Current.Path, []byte(source), 0o644); err != nil {
+		m.setStatus(fmt.Sprintf("Save %s: %v", m.Current.RelPath, err))
+		return
+	}
+	m.EditDirty = false
+	m.renderDocument(source, false)
+	m.setStatus(fmt.Sprintf("Saved %s", m.Current.RelPath))
+}
+
+func (m *Model) clearEditing() {
+	m.Editing = false
+	m.EditLines = nil
+	m.EditCursorLine = 0
+	m.EditCursorColumn = 0
+	m.EditScrollY = 0
+	m.EditDirty = false
+	m.editOriginalTrailingNewline = false
+}
+
+func (m *Model) currentEditLine() string {
+	if m.EditCursorLine < 0 || m.EditCursorLine >= len(m.EditLines) {
+		return ""
+	}
+	return m.EditLines[m.EditCursorLine]
+}
+
+func (m *Model) moveEditCursor(lineDelta, columnDelta int) {
+	m.EditCursorLine = clamp(m.EditCursorLine+lineDelta, 0, len(m.EditLines)-1)
+	m.EditCursorColumn = clamp(m.EditCursorColumn+columnDelta, 0, runeLen(m.currentEditLine()))
+}
+
+func (m *Model) moveEditCursorLeft() {
+	if m.EditCursorColumn > 0 {
+		m.EditCursorColumn--
+		return
+	}
+	if m.EditCursorLine > 0 {
+		m.EditCursorLine--
+		m.EditCursorColumn = runeLen(m.currentEditLine())
+	}
+}
+
+func (m *Model) moveEditCursorRight() {
+	if m.EditCursorColumn < runeLen(m.currentEditLine()) {
+		m.EditCursorColumn++
+		return
+	}
+	if m.EditCursorLine < len(m.EditLines)-1 {
+		m.EditCursorLine++
+		m.EditCursorColumn = 0
+	}
+}
+
+func (m *Model) insertEditText(text string) {
+	for _, r := range text {
+		if r == '\n' || r == '\r' {
+			m.splitEditLine()
+			continue
+		}
+		line := m.currentEditLine()
+		m.EditLines[m.EditCursorLine] = insertRuneAt(line, m.EditCursorColumn, r)
+		m.EditCursorColumn++
+		m.EditDirty = true
+	}
+}
+
+func (m *Model) splitEditLine() {
+	line := m.currentEditLine()
+	left, right := splitAtRune(line, m.EditCursorColumn)
+	m.EditLines[m.EditCursorLine] = left
+	m.EditLines = append(m.EditLines, "")
+	copy(m.EditLines[m.EditCursorLine+2:], m.EditLines[m.EditCursorLine+1:])
+	m.EditLines[m.EditCursorLine+1] = right
+	m.EditCursorLine++
+	m.EditCursorColumn = 0
+	m.EditDirty = true
+}
+
+func (m *Model) backspaceEdit() {
+	if m.EditCursorColumn > 0 {
+		line := m.currentEditLine()
+		m.EditLines[m.EditCursorLine] = deleteRuneBefore(line, m.EditCursorColumn)
+		m.EditCursorColumn--
+		m.EditDirty = true
+		return
+	}
+	if m.EditCursorLine == 0 {
+		return
+	}
+	previousLength := runeLen(m.EditLines[m.EditCursorLine-1])
+	m.EditLines[m.EditCursorLine-1] += m.EditLines[m.EditCursorLine]
+	m.EditLines = append(m.EditLines[:m.EditCursorLine], m.EditLines[m.EditCursorLine+1:]...)
+	m.EditCursorLine--
+	m.EditCursorColumn = previousLength
+	m.EditDirty = true
+}
+
+func (m *Model) ensureEditCursorVisible() {
+	if len(m.EditLines) == 0 {
+		m.EditLines = []string{""}
+	}
+	m.EditCursorLine = clamp(m.EditCursorLine, 0, len(m.EditLines)-1)
+	m.EditCursorColumn = clamp(m.EditCursorColumn, 0, runeLen(m.currentEditLine()))
+	if m.EditCursorLine < m.EditScrollY {
+		m.EditScrollY = m.EditCursorLine
+	}
+	height := max(1, m.Layout.ViewportHeight)
+	if m.EditCursorLine >= m.EditScrollY+height {
+		m.EditScrollY = m.EditCursorLine - height + 1
+	}
+	m.EditScrollY = clamp(m.EditScrollY, 0, max(0, len(m.EditLines)-height))
 }
 
 func (m *Model) resolveReference(ref links.Reference) {
@@ -389,6 +636,13 @@ func (m *Model) reloadDocument(document scanner.Document, resetScroll bool) bool
 	return true
 }
 
+func (m *Model) clearCurrentDocument() {
+	m.Current = scanner.Document{}
+	m.Viewport.SetContent("")
+	m.Viewport.SetSourceLines(nil)
+	m.Viewport.SetLinkReferences(nil)
+}
+
 func (m *Model) navigateBack() {
 	entry, ok := m.History.HandleKey(history.KeyBackspace)
 	if !ok {
@@ -413,11 +667,22 @@ func (m *Model) documentByPath(path string) (scanner.Document, bool) {
 }
 
 func (m *Model) renderDocument(source string, resetScroll bool) bool {
-	result := m.renderer.Render(source, m.Layout.MarkdownContentWidth, m.Layout.MarkdownLeftPadding)
+	sourceLines := markdownSourceLines(source)
+	gutterWidth := 0
+	if len(sourceLines) > 0 {
+		gutterWidth = lineNumberDigits(len(sourceLines)) + len("  ")
+	}
+	contentWidth := max(0, m.Layout.MarkdownContentWidth-gutterWidth)
+	leftPadding := m.Layout.MarkdownLeftPadding
+	if gutterWidth > 0 {
+		leftPadding = 0
+	}
+	result := m.renderer.Render(source, contentWidth, leftPadding)
 	if resetScroll {
 		m.Viewport.scrollY = 0
 	}
 	m.Viewport.SetContent(result.Content)
+	m.Viewport.SetSourceLines(sourceLines)
 	m.Viewport.SetLinkReferences(links.Extract(source))
 	if result.Err != nil {
 		m.setStatus(result.Err.Error())
@@ -464,6 +729,27 @@ func (m *Model) toggleFocus() {
 
 func (m *Model) setStatus(text string) {
 	m.Status = status.Message{Text: text}
+}
+
+func (m *Model) copyLineReference(line int, text string) tea.Cmd {
+	if m.Current.RelPath == "" {
+		return nil
+	}
+	payload := fmt.Sprintf("%s:%d: %s", m.Current.RelPath, line+1, text)
+	m.copyFlashID++
+	flashID := m.copyFlashID
+	m.Viewport.SetCopiedLine(line)
+	m.setStatus(fmt.Sprintf("Copied %s:%d", m.Current.RelPath, line+1))
+	return tea.Batch(tea.SetClipboard(payload), tea.Tick(750*time.Millisecond, func(time.Time) tea.Msg {
+		return copiedLineFlashExpiredMsg{ID: flashID}
+	}))
+}
+
+func (m *Model) handleCopiedLineFlashExpired(msg copiedLineFlashExpiredMsg) {
+	if msg.ID != m.copyFlashID {
+		return
+	}
+	m.Viewport.ClearCopiedLine()
 }
 
 func (m Model) render() string {
@@ -568,6 +854,13 @@ func (m Model) renderViewport(height int) string {
 			Render(m.renderChooser())
 	}
 
+	if m.Editing {
+		return viewportStyle(true).
+			Width(m.Layout.ViewportWidth).
+			Height(height).
+			Render(m.renderEditor())
+	}
+
 	content := m.Viewport.View()
 	if m.result.Empty() {
 		content = "No Markdown files found"
@@ -604,13 +897,58 @@ func (m Model) renderSearch() string {
 	return strings.Join(lines, "\n")
 }
 
+func (m Model) renderEditor() string {
+	height := max(0, m.Layout.ViewportHeight)
+	lines := make([]string, height)
+	gutterWidth := editGutterWidth(len(m.EditLines))
+	for i := range lines {
+		lineIndex := m.EditScrollY + i
+		if lineIndex < 0 || lineIndex >= len(m.EditLines) {
+			lines[i] = ""
+			continue
+		}
+		prefix := fmt.Sprintf(" %*d ", gutterWidth-len("  "), lineIndex+1)
+		line := prefix + m.renderEditorLine(lineIndex)
+		lines[i] = truncateLine(line, m.Layout.ViewportWidth)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) renderEditorLine(lineIndex int) string {
+	line := m.EditLines[lineIndex]
+	if lineIndex != m.EditCursorLine {
+		return line
+	}
+	left, right := splitAtRune(line, m.EditCursorColumn)
+	if right == "" {
+		return left + editorCursorStyle.Render(" ")
+	}
+	cursor, rest := splitAtRune(right, 1)
+	return left + editorCursorStyle.Render(cursor) + rest
+}
+
 func (m Model) renderStatus() string {
+	width := max(0, m.Layout.TerminalWidth)
 	text := m.Status.Text
+	if m.Editing {
+		indicator := "Editing: saved"
+		if m.EditDirty {
+			indicator = "Editing: modified"
+		}
+		if text == "" {
+			text = indicator
+		} else {
+			text += " | " + indicator
+		}
+	}
 	if text == "" {
 		text = " "
 	}
+	if width > 0 && xansi.StringWidth(text) > width {
+		text = xansi.Truncate(text, width, "")
+	}
 	return statusStyle.
-		Width(max(0, m.Layout.TerminalWidth)).
+		Width(width).
 		Render(text)
 }
 
@@ -647,11 +985,63 @@ func normalizedGlobalKey(msg tea.KeyPressMsg) string {
 		return "resize-left"
 	case key.Code == tea.KeyRight && key.Mod&tea.ModShift != 0:
 		return "resize-right"
+	case msg.String() == "R":
+		return "refresh"
 	case msg.String() == "e":
 		return "edit"
 	default:
 		return ""
 	}
+}
+
+func editSaveKey(msg tea.KeyPressMsg) bool {
+	if msg.String() == "ctrl+s" || msg.String() == "cmd+s" {
+		return true
+	}
+	key := msg.Key()
+	return key.Code == 's' && key.Mod&(tea.ModCtrl|tea.ModSuper) != 0
+}
+
+func markdownFileCount(count int) string {
+	if count == 1 {
+		return "1 Markdown file"
+	}
+	return fmt.Sprintf("%d Markdown files", count)
+}
+
+func markdownSourceLines(source string) []string {
+	if source == "" {
+		return []string{""}
+	}
+	return strings.Split(strings.TrimSuffix(source, "\n"), "\n")
+}
+
+func editGutterWidth(lineCount int) int {
+	return lineNumberDigits(max(1, lineCount)) + len("  ")
+}
+
+func runeLen(value string) int {
+	return len([]rune(value))
+}
+
+func splitAtRune(value string, column int) (string, string) {
+	runes := []rune(value)
+	column = clamp(column, 0, len(runes))
+	return string(runes[:column]), string(runes[column:])
+}
+
+func insertRuneAt(value string, column int, r rune) string {
+	left, right := splitAtRune(value, column)
+	return left + string(r) + right
+}
+
+func deleteRuneBefore(value string, column int) string {
+	runes := []rune(value)
+	column = clamp(column, 0, len(runes))
+	if column == 0 {
+		return value
+	}
+	return string(runes[:column-1]) + string(runes[column:])
 }
 
 func normalizedTreeKey(msg tea.KeyPressMsg) (TreeKey, bool) {
@@ -713,6 +1103,9 @@ var (
 	selectedSearchRowStyle = lipgloss.NewStyle().
 				Background(lipgloss.Color("240")).
 				Bold(true)
+	editorCursorStyle = lipgloss.NewStyle().
+				Background(lipgloss.Color("255")).
+				Foreground(lipgloss.Color("16"))
 )
 
 func sidebarStyle(focused bool) lipgloss.Style {

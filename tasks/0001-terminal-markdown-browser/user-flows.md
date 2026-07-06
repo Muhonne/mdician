@@ -40,6 +40,10 @@ Scenario: Navigate the file tree and open a Markdown file
   Then the tree selection moves up
   When the user presses `Right` on a folder
   Then the folder expands
+  When the user presses `Right` on an expanded folder with child folders
+  Then the first child folder is selected
+  When the user presses `Left` on a child file or collapsed child folder
+  Then the parent folder is selected
   When the user presses `Left` on an expanded folder
   Then the folder collapses
   When the user presses `Enter` on a Markdown file
@@ -50,6 +54,14 @@ Scenario: Open a Markdown file with the mouse
   When the user clicks a Markdown file in the sidebar
   Then focus moves to the sidebar
   And the clicked file opens in the rendered viewport
+
+Scenario: Copy a line reference from the rendered viewport
+  Given a Markdown document is open
+  And the rendered viewport shows line numbers
+  When the user clicks a line number
+  Then the app copies the workspace-relative path, line number, and line text
+  And the copied text uses `path/from/workspace.md:line: text`
+  And the copied row briefly shows a light background
 
 Scenario: Scroll rendered Markdown
   Given a long Markdown document is open
@@ -74,7 +86,7 @@ Scenario: Render Markdown in a wide viewport
   And the viewport is wider than the Markdown content cap
   When the document is rendered
   Then Markdown content wraps at no more than 120 content columns
-  And the rendered content has 6 columns of left padding
+  And the rendered text starts one space after the line-number gutter
 
 Scenario: Resize the sidebar with the keyboard
   Given the app is open
@@ -163,21 +175,34 @@ Scenario: Press Backspace with empty history
   Then the current document remains open
   And the app remains stable
 
-Scenario: Edit the active document through the external editor
-  Given a Markdown document is open
-  When the user presses `e`
-  Then the app opens the active file in the user's `$EDITOR`
-  And if `$EDITOR` is unset, the app uses a fallback terminal editor
-  When the editor exits
-  Then `mdician` resumes
-  And the active document is reloaded
+Scenario: Refresh workspace files manually
+  Given the app is open in a workspace with Markdown files
+  And a Markdown file has been added, removed, or changed on disk
+  When the user presses `Shift+R`
+  Then the sidebar reflects the current workspace Markdown files
+  And the search index and document link resolver use the refreshed listing
+  And the active document is reloaded if it still exists
 
-Scenario: Handle editor launch failure
+Scenario: Edit the active document inline
   Given a Markdown document is open
   When the user presses `e`
-  And the external editor cannot be started
+  Then the app shows raw Markdown edit mode for the active file
+  And the status line indicates the edit buffer is saved
+  When the user changes text
+  Then the status line indicates the edit buffer is modified
+  When the user presses `Ctrl+S`
+  Then the active file is saved
+  And the status line indicates the edit buffer is saved
+  When the user changes text and presses `Esc`
+  Then edit mode closes
+  And the unsaved change is discarded
+
+Scenario: Handle edit save failure
+  Given a Markdown document is open
+  And the app is in edit mode
+  When the active file cannot be saved
   Then the app keeps running
-  And the current document remains open
+  And edit mode remains open
   And the app shows a transient status message
 
 Scenario: Quit gracefully with q

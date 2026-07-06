@@ -17,13 +17,13 @@ The main screen is a two-column TUI:
 
 The two columns are resizable rather than permanently fixed. Users can resize by dragging the vertical divider with the mouse and with `Shift+Left` / `Shift+Right` keyboard commands. The layout responds to terminal resize events by recalculating safe widths, preserving the user-selected sidebar width where possible, and treating widths as fixed terminal character columns, not percentages. The selected sidebar width is remembered per workspace between launches in the user config directory.
 
-The viewport takes the remaining space after the sidebar and divider. Rendered Markdown content should wrap at the smaller of the available viewport content width and 120 columns, so very wide terminals do not produce overly long Markdown lines. When the viewport is wider than the capped Markdown content, render the Markdown content with 6 columns of left padding.
+The viewport takes the remaining space after the sidebar and divider. Rendered Markdown content should wrap at the smaller of the available viewport content width and 120 columns, so very wide terminals do not produce overly long Markdown lines. Line-numbered rendered text should start one space after the gutter.
 
 There is no required automatic startup document. When launching into a workspace, mdician can start with the tree active and no document selected until the user selects a file. If the workspace contains no Markdown files, mdician should stay open and show an empty state message rather than exiting with an error or rendering a blank UI.
 
-Users can navigate the file tree with arrow keys as the primary controls, with `j`/`k` also supported as Vim-style aliases. Users can expand/collapse directories, select files with `Enter`, and use mouse clicks where supported. The rendered document can be scrolled with arrow keys, PageUp/PageDown, `u`/`d`, and mouse wheel. Document links are activated by mouse click only; there is no keyboard traversal or focus state for links.
+Users can navigate the file tree with arrow keys as the primary controls, with `j`/`k` also supported as Vim-style aliases. Users can expand/collapse directories, walk up to parent folders with `Left`, walk down into child folders with `Right`, select files with `Enter`, and use mouse clicks where supported. The rendered document can be scrolled with arrow keys, PageUp/PageDown, `u`/`d`, and mouse wheel. Document links are activated by mouse click only; there is no keyboard traversal or focus state for links.
 
-Keyboard focus is explicit: `Tab` switches focus between the sidebar and viewport, and mouse clicks also set focus to the clicked pane. The focused pane should be visually distinguishable. When the sidebar is focused, Up/Down and `j`/`k` move the tree cursor, Left collapses folders, Right expands folders, and `Enter` opens files or toggles directories. When the viewport is focused, Up/Down scroll by line, PageUp/PageDown scroll by full page, and `u`/`d` scroll by half page.
+Keyboard focus is explicit: `Tab` switches focus between the sidebar and viewport, and mouse clicks also set focus to the clicked pane. The focused pane should be visually distinguishable. When the sidebar is focused, Up/Down and `j`/`k` move the tree cursor, Left selects parent folders or collapses expanded folders, Right expands folders or selects the first child folder, and `Enter` opens files or toggles directories. When the viewport is focused, Up/Down scroll by line, PageUp/PageDown scroll by full page, and `u`/`d` scroll by half page.
 
 ## UI Layout And Theme
 
@@ -37,7 +37,7 @@ The two columns are separated by a subtle vertical border line using `│`. The 
 | --- | --- |
 | `Tab` | Switch keyboard focus between file tree and rendered viewport |
 | `Up` / `Down` | Primary up/down navigation in the focused pane |
-| `Left` / `Right` | Collapse/expand folders in the sidebar tree |
+| `Left` / `Right` | Walk up/collapse or expand/walk into folders in the sidebar tree |
 | `Shift+Left` / `Shift+Right` | Decrease/increase sidebar width while respecting minimum pane widths |
 | `j` / `k` | Vim-style aliases for down/up navigation |
 | `PageUp` / `PageDown` | Scroll the rendered viewport by full page |
@@ -78,13 +78,13 @@ The architecture should be expanded into concrete internal packages or modules s
 - Workspace scanner: walks the root, applies ignore rules, returns a Markdown-only tree for `.md` and `.markdown` files.
 - File tree model: expand/collapse state, cursor, selection, mouse hit testing.
 - Document loader: reads files, tracks current document, reloads after editing.
-- Markdown renderer: renders with Glamour using a cohesive dark style, capped at 120 content columns with 6 columns of left padding inside wider viewports.
+- Markdown renderer: renders with Glamour using a cohesive dark style, capped at 120 content columns with one-space line-number gutter spacing.
 - Link extractor/resolver: extracts Markdown and wiki-links, resolves them relative to the current file/workspace, and provides mouse hit regions for visible links.
 - Wiki-link chooser: shown when a wiki-link matches multiple Markdown files.
 - Viewport model: owns scroll state, rendered content, mouse wheel behavior, keyboard paging, and click-to-link activation.
-- Layout model: tracks terminal size, sidebar width, divider position, 30-column initial sidebar width, Markdown content width cap, 6-column content padding, drag state, keyboard resize state, and per-workspace persistence.
+- Layout model: tracks terminal size, sidebar width, divider position, 30-column initial sidebar width, Markdown content width cap, gutter spacing, drag state, keyboard resize state, and per-workspace persistence.
 - History stack: records document navigation and supports Backspace.
-- Editor launcher: uses Bubble Tea external process support to invoke `$EDITOR` and resume.
+- Inline editor: edits the active Markdown file in place, supports discard and save, and reports saved or modified state.
 - Status model: shows transient messages for broken links, unsupported outside-workspace links, file read errors, and other non-fatal actions.
 
 ## Navigation
@@ -103,7 +103,7 @@ The product requirement is attractive, high-fidelity Markdown rendering inside m
 
 ## Editing Escape Hatch
 
-Pressing `e` should use Bubble Tea's external process support to run the current Markdown file in `$EDITOR`, falling back to a terminal editor such as `nano` or `vim`. After the editor exits, `mdician` should resume and reload the file.
+Pressing `e` enters inline edit mode for the current Markdown file. `Esc` leaves edit mode and discards unsaved changes. `Ctrl+S` saves the edit buffer, and terminal-forwarded `Cmd+S` should do the same when the terminal provides that key event.
 
 ## Configuration
 
@@ -111,7 +111,7 @@ Per-workspace layout settings, including remembered sidebar width, should be sto
 
 ## Technical Notes From Research
 
-- Bubble Tea supports pausing the TUI for external commands via `ExecProcess`, which fits the edit-mode escape hatch.
+- Bubble Tea receives key events needed for the inline edit mode, subject to the terminal forwarding modifier combinations such as `Cmd+S`.
 - Bubbles viewport supports width/height configuration, mouse wheel scrolling, soft wrapping, and pager-like behavior.
 - Glamour supports terminal Markdown rendering with dark styles and configurable word wrapping.
 - Glow is Charmbracelet's terminal Markdown reader and uses Glamour for Markdown-to-ANSI rendering, but the clarified requirement does not require Glow itself.

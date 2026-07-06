@@ -26,7 +26,7 @@ No Go source files, Go module file, CLI entrypoint, package structure, tests, or
 - Existing task documents are Markdown files.
 - The project is effectively greenfield from an implementation perspective.
 - The requirements and sparring documents consistently describe a Go terminal app using Charmbracelet libraries.
-- The settled product shape uses a two-pane terminal UI, a Markdown-only workspace scanner, mouse-only document link activation, and an external editor escape hatch.
+- The settled product shape uses a two-pane terminal UI, a Markdown-only workspace scanner, mouse-only document link activation, and inline editing for the active Markdown file.
 - Documentation needs identified during investigation:
   - A top-level README should explain how to start, build, run, and test the app.
   - User flows should be documented with Gherkin scenarios.

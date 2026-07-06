@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"mdician/internal/links"
 	"mdician/internal/scanner"
@@ -120,6 +121,60 @@ func TestViewportLinkHitTestingAccountsForScroll(t *testing.T) {
 	}
 	if _, ok := viewport.HitTestLink(0, -1); ok {
 		t.Fatal("HitTestLink outside viewport ok = true, want false")
+	}
+}
+
+func TestViewportLineNumberGutterRendersAndHitTestsSourceLines(t *testing.T) {
+	viewport := viewportWithLines(30, 3, 8)
+	viewport.SetSourceLines([]string{"first", "second", "third", "fourth"})
+	viewport.ScrollBy(1)
+
+	view := viewport.View()
+	if !strings.Contains(view, " 2 line-01") || strings.Contains(view, "|") {
+		t.Fatalf("View() = %q, want visible line-number gutter without pipe", view)
+	}
+	if viewport.LineGutterWidth() != len(" 1 ") {
+		t.Fatalf("LineGutterWidth() = %d, want %d", viewport.LineGutterWidth(), len(" 1 "))
+	}
+
+	line, text, ok := viewport.HitTestLineNumber(0, 1)
+	if !ok || line != 2 || text != "third" {
+		t.Fatalf("HitTestLineNumber(0, 1) = %d, %q, %v; want third source line", line, text, ok)
+	}
+	if _, _, ok := viewport.HitTestLineNumber(viewport.LineGutterWidth(), 1); ok {
+		t.Fatal("HitTestLineNumber outside gutter ok = true, want false")
+	}
+}
+
+func TestViewportCopiedLineGetsLightBackground(t *testing.T) {
+	viewport := viewportWithLines(30, 3, 8)
+	viewport.SetSourceLines([]string{"first", "second", "third"})
+	viewport.SetCopiedLine(1)
+
+	view := viewport.View()
+	if !strings.Contains(view, "48;5;250") || !strings.Contains(xansi.Strip(view), " 2 line-01") {
+		t.Fatalf("View() = %q, want copied line highlight on second row", view)
+	}
+
+	viewport.ClearCopiedLine()
+	if view := viewport.View(); strings.Contains(view, "48;5;250") {
+		t.Fatalf("View() = %q, want copied line highlight cleared", view)
+	}
+}
+
+func TestViewportLinkHitTestingOffsetsLineNumberGutter(t *testing.T) {
+	viewport := viewportWithLines(30, 3, 8)
+	viewport.SetSourceLines([]string{"[Guide](guide.md)"})
+	viewport.SetLinkReferences([]links.Reference{
+		{Target: "guide.md", Text: "Guide", Line: 0, StartColumn: 0, EndColumn: 5},
+	})
+
+	if _, ok := viewport.HitTestLink(0, 0); ok {
+		t.Fatal("HitTestLink inside line-number gutter ok = true, want false")
+	}
+	ref, ok := viewport.HitTestLink(viewport.LineGutterWidth(), 0)
+	if !ok || ref.Target != "guide.md" {
+		t.Fatalf("HitTestLink after gutter = %#v, %v; want guide.md", ref, ok)
 	}
 }
 

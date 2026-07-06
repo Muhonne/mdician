@@ -344,20 +344,81 @@ func (t *Tree) move(delta int) {
 
 func (t *Tree) collapseSelected() {
 	row, ok := t.SelectedRow()
-	if !ok || row.Kind != TreeDirectory || !t.expanded[row.RelPath] {
+	if !ok {
 		return
 	}
-	t.expanded[row.RelPath] = false
-	t.ensureSelection()
+	if row.Kind == TreeDirectory && t.expanded[row.RelPath] {
+		t.expanded[row.RelPath] = false
+		t.ensureSelection()
+		return
+	}
+	t.selectParentDirectory(row)
+}
+
+func (t *Tree) selectParentDirectory(row TreeRow) {
+	parent := parentDirectoryRelPath(row)
+	if parent == "" {
+		return
+	}
+	t.selectVisibleDirectory(parent)
+}
+
+func parentDirectoryRelPath(row TreeRow) string {
+	if row.RelPath == "" {
+		return ""
+	}
+	relPath := row.RelPath
+	if row.Kind == TreeFile {
+		slash := strings.LastIndex(relPath, "/")
+		if slash < 0 {
+			return ""
+		}
+		return relPath[:slash]
+	}
+	slash := strings.LastIndex(relPath, "/")
+	if slash < 0 {
+		return ""
+	}
+	return relPath[:slash]
+}
+
+func (t *Tree) selectVisibleDirectory(relPath string) bool {
+	rows := t.VisibleRows()
+	for _, row := range rows {
+		if row.Kind == TreeDirectory && row.RelPath == relPath {
+			t.selected = row.Index
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Tree) selectFirstChildDirectory(row TreeRow) bool {
+	rows := t.VisibleRows()
+	for i := row.Index + 1; i < len(rows); i++ {
+		candidate := rows[i]
+		if candidate.Depth <= row.Depth {
+			return false
+		}
+		if candidate.Depth == row.Depth+1 && candidate.Kind == TreeDirectory {
+			t.selected = candidate.Index
+			return true
+		}
+	}
+	return false
 }
 
 func (t *Tree) expandSelected() {
 	row, ok := t.SelectedRow()
-	if !ok || row.Kind != TreeDirectory || t.expanded[row.RelPath] {
+	if !ok || row.Kind != TreeDirectory {
 		return
 	}
-	t.expanded[row.RelPath] = true
-	t.ensureSelection()
+	if !t.expanded[row.RelPath] {
+		t.expanded[row.RelPath] = true
+		t.ensureSelection()
+		return
+	}
+	t.selectFirstChildDirectory(row)
 }
 
 func (t *Tree) activateSelected() TreeEvent {

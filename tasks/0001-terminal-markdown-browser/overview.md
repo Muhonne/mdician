@@ -1,6 +1,6 @@
 # Terminal Markdown Browser
 
-Build `mdician`, a macOS-oriented terminal Markdown browser for developer workspaces. The feature includes a Go/Charmbracelet TUI, Markdown-only workspace scanning, a resizable two-pane reader, Glamour rendering, mouse-only document link navigation, editor escape hatch, per-workspace layout persistence, automated tests, and project documentation for users and agents.
+Build `mdician`, a macOS-oriented terminal Markdown browser for developer workspaces. The feature includes a Go/Charmbracelet TUI, Markdown-only workspace scanning, a resizable two-pane reader, Glamour rendering, mouse-only document link navigation, inline editing, per-workspace layout persistence, automated tests, and project documentation for users and agents.
 
 ## Sub-tasks
 
@@ -11,8 +11,8 @@ Build `mdician`, a macOS-oriented terminal Markdown browser for developer worksp
 | [003](003.md) | Implement Workspace Scanning | [x] | Add Markdown-only workspace discovery for `.md` and `.markdown` files with required directory exclusions and empty workspace handling. |
 | [004](004.md) | Implement File Tree Model | [x] | Build the sidebar tree behavior for expand/collapse, selection, keyboard navigation, and mouse selection. |
 | [005](005.md) | Implement Layout And Persistence | [x] | Build two-pane layout state, sidebar resizing, terminal resize behavior, Markdown width constraints, and per-workspace config persistence. |
-| [006](006.md) | Implement Markdown Rendering And Viewport | [x] | Add Glamour-backed dark Markdown rendering, viewport scrolling, content width cap, and wide-viewport left padding. |
+| [006](006.md) | Implement Markdown Rendering And Viewport | [x] | Add Glamour-backed dark Markdown rendering, viewport scrolling, content width cap, and line-number gutter spacing. |
 | [007](007.md) | Implement Link Resolution And History | [x] | Add relative-link and wiki-link extraction, mouse-only link activation, ambiguous wiki chooser behavior, unsupported-link status handling, and back navigation history. |
 | [008](008.md) | Implement Bubble Tea App Shell | [x] | Integrate scanner, tree, layout, viewport, renderer, links, status messages, focus routing, mouse handling, and graceful quit into the TUI. |
-| [009](009.md) | Implement External Editor Escape Hatch | [x] | Add `$EDITOR` integration with fallback editor behavior, TUI suspension/resumption, and active document reload after editing. |
+| [009](009.md) | Implement Inline Editing | [x] | Add inline editing with discard, save, and saved/modified status. |
 | [010](010.md) | Complete Automated Verification | [x] | Add unit, integration, and terminal UI verification for the required behaviors, including documentation workflow checks and no manual testing requirement. |
