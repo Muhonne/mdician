@@ -87,6 +87,30 @@ func TestTreeExpandAndSelectDirectory(t *testing.T) {
 	}
 }
 
+func TestNewTreePreservingStateKeepsSelectionAndExpansion(t *testing.T) {
+	previous := NewTree(scanner.Result{Documents: []scanner.Document{
+		document("docs/guide.md"),
+		document("README.md"),
+	}})
+	previous.HandleKey(TreeKeyRight)
+	previous.HandleKey(TreeKeyDown)
+	assertSelectedRelPath(t, previous, "docs/guide.md")
+
+	refreshed := NewTreePreservingState(scanner.Result{Documents: []scanner.Document{
+		document("docs/api.md"),
+		document("docs/guide.md"),
+		document("README.md"),
+	}}, previous, 4)
+
+	assertSelectedRelPath(t, refreshed, "docs/guide.md")
+	assertRelPaths(t, refreshed.VisibleRows(), []string{
+		"docs",
+		"docs/api.md",
+		"docs/guide.md",
+		"README.md",
+	})
+}
+
 func TestTreeEmptyStateIsStable(t *testing.T) {
 	tree := NewTree(scanner.Result{})
 
@@ -270,6 +294,25 @@ func TestTreeEnterTogglesDirectoriesAndReportsFiles(t *testing.T) {
 	if !ok || selected.RelPath != event.Document.RelPath {
 		t.Fatalf("SelectedDocument() = %#v, %v; want same as event %#v", selected, ok, event.Document)
 	}
+}
+
+func TestTreeOpenSelectedDirectoryExpandsWithoutCollapsing(t *testing.T) {
+	tree := NewTree(scanner.Result{Documents: []scanner.Document{
+		document("docs/guide.md"),
+		document("README.md"),
+	}})
+
+	event := tree.OpenSelectedDirectory()
+	if !event.HasRow || !event.DirectoryToggled || !event.Row.Expanded {
+		t.Fatalf("OpenSelectedDirectory() = %#v, want expanded directory event", event)
+	}
+	assertRelPaths(t, tree.VisibleRows(), []string{"docs", "docs/guide.md", "README.md"})
+
+	event = tree.OpenSelectedDirectory()
+	if event.DirectoryToggled || !event.Row.Expanded {
+		t.Fatalf("OpenSelectedDirectory() second call = %#v, want already-open directory unchanged", event)
+	}
+	assertRelPaths(t, tree.VisibleRows(), []string{"docs", "docs/guide.md", "README.md"})
 }
 
 func TestTreeMouseHitTestingAndSelection(t *testing.T) {

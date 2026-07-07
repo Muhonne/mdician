@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	xansi "github.com/charmbracelet/x/ansi"
@@ -296,6 +297,51 @@ func TestModelTabAndMouseClicksSetFocus(t *testing.T) {
 	}
 }
 
+func TestModelDoubleClickFolderOpensIt(t *testing.T) {
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	model := testModel(t, map[string]string{
+		"docs/guide.md": "# Guide\n",
+		"README.md":     "# Hello\n",
+	}, 0)
+	model.now = func() time.Time { return now }
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"docs", "README.md"})
+	now = now.Add(200 * time.Millisecond)
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"docs", "docs/guide.md", "README.md"})
+	row, ok := model.Tree.SelectedRow()
+	if !ok || row.RelPath != "docs" || !row.Expanded {
+		t.Fatalf("SelectedRow() = %#v, %v, want expanded docs folder", row, ok)
+	}
+
+	now = now.Add(time.Second)
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+	now = now.Add(200 * time.Millisecond)
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"docs", "docs/guide.md", "README.md"})
+}
+
+func TestModelSlowSecondFolderClickOnlySelects(t *testing.T) {
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	model := testModel(t, map[string]string{
+		"docs/guide.md": "# Guide\n",
+		"README.md":     "# Hello\n",
+	}, 0)
+	model.now = func() time.Time { return now }
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+	now = now.Add(time.Second)
+	model = updateModel(t, model, tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"docs", "README.md"})
+	assertSelectedRelPath(t, model.Tree, "docs")
+}
+
 func TestModelRoutesSidebarKeysAndEnterLoadsDocument(t *testing.T) {
 	model := testModel(t, map[string]string{
 		"a.md": "# A\n",
@@ -569,6 +615,39 @@ func TestModelLineNumberClickCopiesWorkspaceRelativeLineReference(t *testing.T) 
 	model = updateModel(t, model, copiedLineFlashExpiredMsg{ID: model.copyFlashID})
 	if view := model.Viewport.View(); strings.Contains(view, "48;5;250") {
 		t.Fatalf("Viewport = %q, want copied line highlight cleared", view)
+	}
+}
+
+func TestModelLineNumberClickCopiesRenderedLinesBeyondSourceLineCount(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"docs/guide.md": "first line\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 8})
+	guide, _ := model.documentByRelPath("docs/guide.md")
+	model.openDocument(guide, false)
+	model.Viewport = viewportWithLines(model.Layout.ViewportWidth, model.Layout.ViewportHeight, 107)
+	sourceLines := make([]string, 100)
+	for i := range sourceLines {
+		sourceLines[i] = fmt.Sprintf("source-%02d", i)
+	}
+	model.Viewport.SetSourceLines(sourceLines)
+	model.Viewport.ScrollBy(99)
+
+	_, cmd := updateModelWithCmd(t, model, tea.MouseClickMsg{
+		X:      model.Layout.ViewportX,
+		Y:      1,
+		Button: tea.MouseLeft,
+	})
+
+	if cmd == nil {
+		t.Fatal("line-number click command = nil, want clipboard command")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("line-number click command = %#v, want clipboard and flash timer batch", cmd())
+	}
+	if got, want := fmt.Sprint(batch[0]()), "docs/guide.md:101: line-100"; got != want {
+		t.Fatalf("clipboard message = %q, want %q", got, want)
 	}
 }
 
@@ -891,6 +970,29 @@ func TestModelRefreshWorkspaceRescansListingAndReloadsCurrentDocument(t *testing
 		t.Fatalf("Search matches = %#v, want refreshed b.md entry", got)
 	}
 	assertStatusContains(t, model, "Reloaded 2 Markdown files")
+}
+
+func TestModelRefreshWorkspaceKeepsSidebarSelection(t *testing.T) {
+	model := testModel(t, map[string]string{
+		"a.md": "# Old\n",
+		"b.md": "# B\n",
+	}, 0)
+	model = updateModel(t, model, tea.WindowSizeMsg{Width: 80, Height: 12})
+	a, _ := model.documentByRelPath("a.md")
+	model.openDocument(a, false)
+	model.Tree.HandleKey(TreeKeyDown)
+	assertSelectedRelPath(t, model.Tree, "b.md")
+	writeWorkspaceFile(t, model.Workspace, "a.md", "# New\n")
+	writeWorkspaceFile(t, model.Workspace, "c.md", "# C\n")
+
+	model = updateModel(t, model, printable("R"))
+
+	assertCurrentDocument(t, model, "a.md")
+	if !strings.Contains(model.Viewport.View(), "New") {
+		t.Fatalf("Viewport = %q, want refreshed active document content", model.Viewport.View())
+	}
+	assertSelectedRelPath(t, model.Tree, "b.md")
+	assertRelPaths(t, model.Tree.VisibleRows(), []string{"a.md", "b.md", "c.md"})
 }
 
 func TestModelRefreshWorkspaceClearsDeletedActiveDocument(t *testing.T) {

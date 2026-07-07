@@ -55,6 +55,7 @@ func (v *Viewport) SetSize(width, height int) {
 func (v *Viewport) SetContent(content string) {
 	if content == "" {
 		v.lines = []string{""}
+		v.updateGutterWidth()
 		v.clampScroll()
 		return
 	}
@@ -62,6 +63,7 @@ func (v *Viewport) SetContent(content string) {
 	if len(v.lines) == 0 {
 		v.lines = []string{""}
 	}
+	v.updateGutterWidth()
 	v.clampScroll()
 }
 
@@ -72,8 +74,8 @@ func (v *Viewport) SetSourceLines(lines []string) {
 		v.gutterWidth = 0
 		return
 	}
-	v.gutterWidth = lineNumberDigits(len(v.sourceLines)) + len("  ")
-	if v.copiedLineSet && v.copiedLine >= len(v.sourceLines) {
+	v.updateGutterWidth()
+	if v.copiedLineSet && v.copiedLine >= len(v.lines) {
 		v.ClearCopiedLine()
 	}
 }
@@ -161,16 +163,55 @@ func (v Viewport) HitTestLink(x, y int) (links.Reference, bool) {
 	return links.Reference{}, false
 }
 
-// HitTestLineNumber maps viewport-relative coordinates to a source line.
+// HitTestLineNumber maps viewport-relative coordinates to a numbered rendered
+// line, using source text when that rendered row still lines up with a source
+// line.
 func (v Viewport) HitTestLineNumber(x, y int) (int, string, bool) {
 	if x < 0 || y < 0 || x >= v.gutterWidth || y >= v.height {
 		return 0, "", false
 	}
 	line := v.scrollY + y
-	if line < 0 || line >= len(v.sourceLines) {
+	if line < 0 || line >= len(v.lines) {
 		return 0, "", false
 	}
-	return line, v.sourceLines[line], true
+	if line < len(v.sourceLines) {
+		return line, v.sourceLines[line], true
+	}
+	return line, renderedLineText(v.lines[line]), true
+}
+
+func (v *Viewport) updateGutterWidth() {
+	if len(v.sourceLines) == 0 {
+		v.gutterWidth = 0
+		return
+	}
+	lineCount := max(len(v.sourceLines), len(v.lines))
+	v.gutterWidth = lineNumberDigits(lineCount) + len("  ")
+}
+
+func renderedLineText(line string) string {
+	return strings.TrimSpace(stripANSIEscapes(line))
+}
+
+func stripANSIEscapes(value string) string {
+	var builder strings.Builder
+	builder.Grow(len(value))
+	for i := 0; i < len(value); {
+		if value[i] == '\x1b' && i+1 < len(value) && value[i+1] == '[' {
+			i += 2
+			for i < len(value) {
+				final := value[i]
+				i++
+				if final >= 0x40 && final <= 0x7e {
+					break
+				}
+			}
+			continue
+		}
+		builder.WriteByte(value[i])
+		i++
+	}
+	return builder.String()
 }
 
 // View returns the visible rendered content.

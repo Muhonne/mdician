@@ -13,6 +13,7 @@
 - [ ] File tree expands folders and moves into the first child folder with `Right`.
 - [ ] File tree opens files or toggles folders with `Enter`.
 - [ ] File tree mouse hit testing selects the clicked file or folder.
+- [ ] File tree mouse double-click opens a folder.
 - [ ] Layout state starts with a 30-column sidebar.
 - [ ] Layout state gives remaining terminal width to the viewport.
 - [ ] Layout state applies `Shift+Left` and `Shift+Right` sidebar resizing.
@@ -29,7 +30,8 @@
 - [ ] Focus state switches panes with `Tab`.
 - [ ] Mouse clicks set focus to the clicked pane.
 - [ ] Viewport renders line numbers beside document content without a divider pipe.
-- [ ] Clicking a viewport line number copies the workspace-relative path, line number, and line text to the clipboard.
+- [ ] Clicking any rendered viewport line number copies the workspace-relative path, line number, and line text to the clipboard.
+- [ ] Clicking a rendered viewport line number past source line 100 copies that line.
 - [ ] Clicking a viewport line number briefly highlights the copied row.
 - [ ] Link extraction finds relative Markdown links.
 - [ ] Link extraction finds Obsidian-style wiki-links.
@@ -42,7 +44,7 @@
 - [ ] Navigation history records document transitions.
 - [ ] `Backspace` navigates to the previous document when history exists.
 - [ ] `Backspace` is harmless when history is empty.
-- [ ] `Shift+R` refreshes the workspace scan, file tree, search index, link resolver, and active document content.
+- [ ] `Shift+R` refreshes the workspace scan, file tree, search index, link resolver, sidebar selection, and active document content.
 - [ ] Inline edit mode starts when `e` is pressed with an active document.
 - [ ] `Esc` exits edit mode and discards unsaved changes.
 - [ ] `Ctrl+S` saves the edit buffer.
@@ -58,7 +60,7 @@
 - [ ] Sidebar navigation flow: a user can expand directories, collapse directories, walk parent and child folders, select a Markdown file, and load it in the viewport using keyboard controls.
 - [ ] Mouse tree flow: a user can click a file in the sidebar and load it in the viewport.
 - [ ] Viewport scrolling flow: a long Markdown document can be scrolled by line, full page, half page, and mouse wheel.
-- [ ] Line copy flow: clicking a viewport line number copies `path/from/workspace.md:line: text` and flashes the copied row.
+- [ ] Line copy flow: clicking any rendered viewport line number, including rows past source line 100, copies `path/from/workspace.md:line: text` and flashes the copied row.
 - [ ] Resize flow: a user can resize the sidebar with `Shift+Left`, `Shift+Right`, and mouse divider dragging, and the rendered viewport updates accordingly.
 - [ ] Persistence flow: after resizing the sidebar, closing the app, and reopening the same workspace, the sidebar width is restored from user config.
 - [ ] Render width flow: a wide terminal keeps Markdown content capped at 120 columns with one space between line numbers and text.

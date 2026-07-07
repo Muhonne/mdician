@@ -101,6 +101,23 @@ func NewTree(result scanner.Result) Tree {
 	return tree
 }
 
+// NewTreePreservingState builds a refreshed tree while keeping the visible
+// selection and expanded directories when their paths still exist.
+func NewTreePreservingState(result scanner.Result, previous Tree, height int) Tree {
+	tree := NewTree(result)
+	for relPath, expanded := range previous.expanded {
+		if _, ok := tree.expanded[relPath]; ok {
+			tree.expanded[relPath] = expanded
+		}
+	}
+	if row, ok := previous.SelectedRow(); ok && tree.SelectRelPath(row.RelPath, height) {
+		return tree
+	}
+	tree.ensureSelection()
+	tree.EnsureSelectedVisible(height)
+	return tree
+}
+
 func newTreeBuilder(tree *Tree) treeBuilder {
 	return treeBuilder{
 		tree:        tree,
@@ -231,6 +248,43 @@ func (t *Tree) SelectedDocument() (scanner.Document, bool) {
 	return row.Document, true
 }
 
+// OpenSelectedDirectory expands the selected directory when it is collapsed.
+func (t *Tree) OpenSelectedDirectory() TreeEvent {
+	row, ok := t.SelectedRow()
+	if !ok {
+		return TreeEvent{}
+	}
+	event := TreeEvent{HasRow: true, Row: row}
+	if row.Kind != TreeDirectory {
+		return event
+	}
+	if !t.expanded[row.RelPath] {
+		t.expanded[row.RelPath] = true
+		event.DirectoryToggled = true
+	}
+	event.Row.Expanded = true
+	t.ensureSelection()
+	return event
+}
+
+// SelectRelPath selects a visible file or directory by workspace-relative path.
+// Ancestor directories are expanded so nested rows can be restored after a scan.
+func (t *Tree) SelectRelPath(relPath string, height int) bool {
+	if relPath == "" {
+		return false
+	}
+	t.expandAncestors(relPath)
+	rows := t.VisibleRows()
+	for _, row := range rows {
+		if row.RelPath == relPath {
+			t.selected = row.Index
+			t.EnsureSelectedVisible(height)
+			return true
+		}
+	}
+	return false
+}
+
 // ExpandAndSelectDirectory expands relPath and selects it when present.
 func (t *Tree) ExpandAndSelectDirectory(relPath string, height int) bool {
 	if relPath == "" {
@@ -325,6 +379,16 @@ func (t *Tree) EnsureSelectedVisible(height int) {
 		t.scrollY = t.selected - height + 1
 	}
 	t.clampScroll(height)
+}
+
+func (t *Tree) expandAncestors(relPath string) {
+	parts := strings.Split(relPath, "/")
+	for i := 1; i < len(parts); i++ {
+		ancestor := strings.Join(parts[:i], "/")
+		if _, ok := t.expanded[ancestor]; ok {
+			t.expanded[ancestor] = true
+		}
+	}
 }
 
 func (t *Tree) move(delta int) {

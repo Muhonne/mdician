@@ -22,11 +22,12 @@ Developers often need to read project Markdown documentation while staying insid
 - [ ] `Tab` switches keyboard focus between the sidebar and viewport.
 - [ ] Mouse clicks set focus to the clicked pane.
 - [ ] Rendered Markdown shows line numbers in the viewport with a simple gutter and no divider pipe.
-- [ ] Clicking a viewport line number copies `path/from/workspace.md:line: text` to the clipboard and briefly highlights the copied row.
+- [ ] Clicking any rendered viewport line number copies `path/from/workspace.md:line: text` to the clipboard and briefly highlights the copied row.
 - [ ] Arrow keys are first-class navigation controls.
 - [ ] `j` and `k` work as aliases for down and up navigation.
 - [ ] In the sidebar, `Left` selects parent folders and collapses expanded folders while `Right` expands folders and moves into the first child folder.
 - [ ] In the sidebar, `Enter` opens a file or toggles a folder.
+- [ ] In the sidebar, mouse double-click opens a folder.
 - [ ] In the viewport, `Up` and `Down` scroll by line.
 - [ ] In the viewport, `PageUp` and `PageDown` scroll by full page.
 - [ ] In the viewport, `u` and `d` scroll by half page.
@@ -37,7 +38,7 @@ Developers often need to read project Markdown documentation while staying insid
 - [ ] Broken, unsupported, or outside-workspace links show a transient status message and leave the current document open.
 - [ ] Document links are not keyboard-focusable and cannot be activated by keyboard.
 - [ ] `Backspace` navigates back through document history.
-- [ ] `Shift+R` rescans the workspace file listing and reloads the active document from disk when it still exists.
+- [ ] `Shift+R` rescans the workspace file listing, preserves the current sidebar selection when the selected row still exists, and reloads the active document from disk when it still exists.
 - [ ] Pressing `e` opens the active Markdown file in the user's `$EDITOR`.
 - [ ] Pressing `e` enters inline edit mode for the active Markdown file.
 - [ ] Pressing `Esc` in edit mode exits and discards unsaved edits.

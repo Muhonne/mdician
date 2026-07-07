@@ -16,7 +16,7 @@ The app is a compact two-pane terminal UI:
   workspace refresh, and quitting.
 - Mouse controls handle pane focus, sidebar selection, divider resizing, and
   document link activation.
-- Rendered documents show line numbers; clicking a line number copies
+- Rendered documents show line numbers; clicking any rendered line number copies
   `path/from/workspace.md:line: text` to the clipboard and briefly highlights
   the copied row.
 
@@ -98,6 +98,8 @@ decisions:
 - Activate document links by mouse click only.
 - Show a chooser when a wiki-link matches multiple Markdown files.
 - Treat outside-workspace links as unsupported and show a status message.
+- Keep the current sidebar selection after `Shift+R` when the selected row
+  still exists.
 
 ## Key Controls
 
@@ -113,8 +115,9 @@ decisions:
 | `u` / `d` | Scroll the viewport by a half page |
 | Mouse wheel | Scroll the rendered viewport |
 | Mouse click | Set focus, select files, drag the divider, activate links, or copy a numbered line |
+| Mouse double-click | Open a folder in the sidebar |
 | `Backspace` | Return to the previous document in history |
-| `Shift+R` | Rescan the workspace file listing and reload the active document |
+| `Shift+R` | Rescan the workspace file listing, keep the current sidebar selection when possible, and reload the active document |
 | `e` | Enter inline edit mode for the active Markdown file |
 | `Esc` | Leave edit mode and discard unsaved edits |
 | `Ctrl+S` / `Cmd+S` | Save the edit buffer when the terminal forwards the key |

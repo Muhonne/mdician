@@ -146,6 +146,21 @@ func TestViewportLineNumberGutterRendersAndHitTestsSourceLines(t *testing.T) {
 	}
 }
 
+func TestViewportLineNumberGutterHitTestsRenderedLinesBeyondSourceLines(t *testing.T) {
+	viewport := viewportWithLines(30, 3, 103)
+	sourceLines := make([]string, 100)
+	for i := range sourceLines {
+		sourceLines[i] = fmt.Sprintf("source-%02d", i)
+	}
+	viewport.SetSourceLines(sourceLines)
+	viewport.ScrollBy(99)
+
+	line, text, ok := viewport.HitTestLineNumber(0, 1)
+	if !ok || line != 100 || text != "line-100" {
+		t.Fatalf("HitTestLineNumber(0, 1) = %d, %q, %v; want rendered line 101", line, text, ok)
+	}
+}
+
 func TestViewportCopiedLineGetsLightBackground(t *testing.T) {
 	viewport := viewportWithLines(30, 3, 8)
 	viewport.SetSourceLines([]string{"first", "second", "third"})

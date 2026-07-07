@@ -55,12 +55,19 @@ Scenario: Open a Markdown file with the mouse
   Then focus moves to the sidebar
   And the clicked file opens in the rendered viewport
 
+Scenario: Open a folder with the mouse
+  Given the app is open in a workspace with collapsed Markdown folders
+  When the user double-clicks a folder in the sidebar
+  Then focus moves to the sidebar
+  And the folder opens to show its children
+
 Scenario: Copy a line reference from the rendered viewport
   Given a Markdown document is open
   And the rendered viewport shows line numbers
   When the user clicks a line number
   Then the app copies the workspace-relative path, line number, and line text
   And the copied text uses `path/from/workspace.md:line: text`
+  And clicking a rendered line number past source line 100 also copies that line
   And the copied row briefly shows a light background
 
 Scenario: Scroll rendered Markdown
@@ -181,6 +188,7 @@ Scenario: Refresh workspace files manually
   When the user presses `Shift+R`
   Then the sidebar reflects the current workspace Markdown files
   And the search index and document link resolver use the refreshed listing
+  And the current sidebar selection is preserved when that row still exists
   And the active document is reloaded if it still exists
 
 Scenario: Edit the active document inline

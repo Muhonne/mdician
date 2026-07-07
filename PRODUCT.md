@@ -37,6 +37,7 @@ For setup, build, run, and test commands, see `README.md`.
 - `Left` collapses an expanded folder or moves to its parent folder.
 - `Enter` opens a file or toggles a folder.
 - Mouse clicks select files and folders.
+- Mouse double-click opens a folder.
 
 ## Links And History
 
@@ -54,8 +55,8 @@ For setup, build, run, and test commands, see `README.md`.
 
 - Rendered documents show a line-number gutter with a leading space and no
   divider pipe.
-- Clicking a line number copies `path/from/workspace.md:line: text` to the
-  clipboard.
+- Clicking any rendered line number copies `path/from/workspace.md:line: text`
+  to the clipboard.
 - The copied row briefly flashes with a light background.
 - The copied path is relative to the workspace root.
 
@@ -69,6 +70,8 @@ For setup, build, run, and test commands, see `README.md`.
   that key to the app.
 - `Shift+R` rescans the workspace, refreshes the file listing, refreshes search
   and link resolution state, and reloads the active document if it still exists.
+- `Shift+R` keeps the current sidebar selection when the selected row still
+  exists after the rescan.
 
 ## Layout
 

@@ -29,6 +29,8 @@ const (
 	FocusViewport
 )
 
+const sidebarDoubleClickInterval = 500 * time.Millisecond
+
 // Model is the Bubble Tea model shell used to route events between components.
 type Model struct {
 	Tree      Tree
@@ -56,7 +58,10 @@ type Model struct {
 	store    config.Store
 	result   scanner.Result
 
-	copyFlashID int
+	now                     func() time.Time
+	lastSidebarClickRelPath string
+	lastSidebarClickAt      time.Time
+	copyFlashID             int
 }
 
 type copiedLineFlashExpiredMsg struct {
@@ -75,6 +80,7 @@ func NewModel(result scanner.Result, preferences config.WorkspacePreferences, st
 		renderer:  markdown.NewRenderer(),
 		store:     store,
 		result:    result,
+		now:       time.Now,
 	}
 	model.Layout = layout.NewState(0, 0, preferredWidth)
 	model.Viewport = NewViewport(0, 0)
@@ -208,11 +214,13 @@ func (m *Model) handleMouseClick(mouse tea.Mouse) tea.Cmd {
 	}
 
 	if m.Editing {
+		m.clearSidebarDoubleClick()
 		m.handleEditMouseClick(mouse)
 		return nil
 	}
 
 	if m.Layout.HitDivider(mouse.X, mouse.Y) {
+		m.clearSidebarDoubleClick()
 		m.Layout.BeginDividerDrag(mouse.X)
 		return nil
 	}
@@ -220,11 +228,17 @@ func (m *Model) handleMouseClick(mouse tea.Mouse) tea.Cmd {
 	if m.inSidebar(mouse.X, mouse.Y) {
 		m.Focus = FocusSidebar
 		event := m.Tree.SelectMouse(mouse.X, mouse.Y, m.treeArea())
+		if event.HasRow && m.sidebarDoubleClick(event.Row) {
+			openEvent := m.Tree.OpenSelectedDirectory()
+			openEvent.FocusSidebar = event.FocusSidebar
+			event = openEvent
+		}
 		m.handleTreeEvent(event)
 		return nil
 	}
 
 	if m.inViewport(mouse.X, mouse.Y) {
+		m.clearSidebarDoubleClick()
 		m.Focus = FocusViewport
 		if m.Search.Open {
 			m.handleSearchClick(mouse.X, mouse.Y)
@@ -245,6 +259,37 @@ func (m *Model) handleMouseClick(mouse tea.Mouse) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *Model) sidebarDoubleClick(row TreeRow) bool {
+	if row.Kind != TreeDirectory {
+		m.clearSidebarDoubleClick()
+		return false
+	}
+
+	now := m.currentTime()
+	doubleClick := !m.lastSidebarClickAt.IsZero() &&
+		m.lastSidebarClickRelPath == row.RelPath &&
+		now.Sub(m.lastSidebarClickAt) <= sidebarDoubleClickInterval
+	if doubleClick {
+		m.clearSidebarDoubleClick()
+		return true
+	}
+	m.lastSidebarClickRelPath = row.RelPath
+	m.lastSidebarClickAt = now
+	return false
+}
+
+func (m *Model) clearSidebarDoubleClick() {
+	m.lastSidebarClickRelPath = ""
+	m.lastSidebarClickAt = time.Time{}
+}
+
+func (m *Model) currentTime() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 func (m *Model) handleMouseMotion(mouse tea.Mouse) {
@@ -283,7 +328,7 @@ func (m *Model) refreshWorkspace() {
 
 	currentPath := m.Current.Path
 	m.result = result
-	m.Tree = NewTree(result)
+	m.Tree = NewTreePreservingState(result, m.Tree, m.Layout.TerminalHeight)
 	m.Resolver = links.NewResolver(result)
 	m.Search = NewFileSearch(result.Documents)
 	m.Chooser = links.Chooser{}
