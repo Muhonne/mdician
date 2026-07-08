@@ -109,6 +109,49 @@ func TestRendererUpdatesWhenViewportWidthChanges(t *testing.T) {
 	}
 }
 
+func TestRendererDoesNotSyntaxHighlightFencedMarkdownTokens(t *testing.T) {
+	source := "```markdown\nRead /CLAUDE.md §2 and §4.\n- Target domain: «e-commerce»\n- §8 Policies (event → command reactions)\n```"
+
+	result := NewRenderer().Render(source, 80, 0)
+
+	if result.Err != nil {
+		t.Fatalf("Render() Err = %v, want nil", result.Err)
+	}
+	if strings.Contains(result.Content, "\x1b[48;") {
+		t.Fatalf("rendered fenced Markdown contains token background highlighting: %q", result.Content)
+	}
+	allowedColors := map[string]struct{}{
+		"38;5;244": {},
+		"38;5;252": {},
+	}
+	for color := range ansiForegroundSequences(result.Content) {
+		if _, ok := allowedColors[color]; !ok {
+			t.Fatalf("rendered fenced Markdown contains syntax-token foreground color %q: %q", color, result.Content)
+		}
+	}
+	stripped := xansi.Strip(result.Content)
+	for _, want := range []string{"§2", "«e-commerce»", "event → command"} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("rendered fenced Markdown = %q, want %q", stripped, want)
+		}
+	}
+}
+
+func ansiForegroundSequences(value string) map[string]struct{} {
+	sequences := make(map[string]struct{})
+	for _, part := range strings.Split(value, "\x1b[")[1:] {
+		end := strings.IndexByte(part, 'm')
+		if end < 0 {
+			continue
+		}
+		sequence := part[:end]
+		if strings.Contains(sequence, "38;5;") {
+			sequences[sequence] = struct{}{}
+		}
+	}
+	return sequences
+}
+
 func TestRendererHandlesEmptyMarkdown(t *testing.T) {
 	result := NewRenderer().Render("", 80, 0)
 

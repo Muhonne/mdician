@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/glamour"
+	"github.com/charmbracelet/glamour/ansi"
 	"github.com/charmbracelet/glamour/styles"
 	"github.com/muesli/termenv"
 	"github.com/yuin/goldmark"
@@ -92,10 +93,17 @@ func (r Renderer) renderMarkdown(source string, width int) (string, error) {
 
 func newTermRenderer(width int) (*glamour.TermRenderer, error) {
 	return glamour.NewTermRenderer(
-		glamour.WithStyles(styles.DarkStyleConfig),
+		glamour.WithStyles(markdownStyleConfig()),
 		glamour.WithWordWrap(width),
 		glamour.WithColorProfile(termenv.ANSI256),
 	)
+}
+
+func markdownStyleConfig() ansi.StyleConfig {
+	style := styles.DarkStyleConfig
+	style.CodeBlock.Chroma = nil
+	style.CodeBlock.Theme = ""
+	return style
 }
 
 func addLeftPadding(content string, leftPadding int) string {
